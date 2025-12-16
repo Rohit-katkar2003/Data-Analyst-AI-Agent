@@ -1,3 +1,4 @@
+# app/main.py
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
@@ -10,6 +11,9 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc"
 )
+
+# Disable redirect for trailing slashes
+app.router.redirect_slashes = False  # ← Add this line
 
 # Configure CORS
 app.add_middleware(

@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+from scipy import stats 
 from typing import Dict, Any
 
 def detect_schema(df: pd.DataFrame) -> str:

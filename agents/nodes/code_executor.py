@@ -1,14 +1,47 @@
+# agents/nodes/code_executor.py
 from typing import Dict, Any
 import pandas as pd
 import numpy as np
 from scipy import stats
+import warnings
+import math
+from datetime import datetime
+warnings.filterwarnings('ignore')
+
 from agents.state import AnalystState
 
 def execute_code_node(state: AnalystState) -> AnalystState:
     """Safe code execution with error handling"""
     try:
-        local_env = {"df": state["df"].copy(), "pd": pd, "np": np, "stats": stats}
-        exec(state["analysis_plan"], {}, local_env)
+        # Create a comprehensive execution environment with all common modules
+        local_env = {
+            # Core data science libraries
+            "df": state["df"].copy(),
+            "pd": pd,
+            "np": np,
+            "stats": stats,
+            
+            # Common statistical functions
+            "shapiro": stats.shapiro,
+            "chi2_contingency": stats.chi2_contingency,
+            "zscore": stats.zscore,
+            "ttest_ind": stats.ttest_ind,
+            "f_oneway": stats.f_oneway,
+            
+            # Other useful modules
+            "warnings": warnings,
+            "math": math,
+            "datetime": datetime,
+            
+            # Built-in functions that might be used
+            "len": len,
+            "range": range,
+            "enumerate": enumerate,
+            "zip": zip,
+        }
+        
+        # Execute the analysis plan
+        exec(state["analysis_plan"], {"__builtins__": {}}, local_env)
         result = local_env.get("result", "Analysis completed successfully.")
         
         # Format output nicely
@@ -35,17 +68,20 @@ def execute_code_node(state: AnalystState) -> AnalystState:
         output = f"⚠️ Execution Error: {str(e)}\n\n"
         output += "Performing basic analysis instead...\n\n"
         
-        # Fallback analysis
+        # Fallback analysis with proper error handling
         df = state['df']
-        output += "BASIC STATISTICS:\n" + "="*50 + "\n"
-        output += df.describe().to_string() + "\n\n"
-        
-        # Try to identify relevant columns based on query
-        query_lower = state['user_query'].lower()
-        if 'sales' in query_lower or 'revenue' in query_lower:
-            sales_cols = [col for col in df.columns if 'sales' in col.lower() or 'revenue' in col.lower()]
-            if sales_cols:
-                output += f"\nSALES COLUMNS SUMMARY:\n{df[sales_cols].describe().to_string()}\n"
+        try:
+            output += "BASIC STATISTICS:\n" + "="*50 + "\n"
+            output += df.describe().to_string() + "\n\n"
+            
+            # Try to identify relevant columns based on query
+            query_lower = state['user_query'].lower()
+            if 'sales' in query_lower or 'revenue' in query_lower:
+                sales_cols = [col for col in df.columns if 'sales' in col.lower() or 'revenue' in col.lower()]
+                if sales_cols:
+                    output += f"\nSALES COLUMNS SUMMARY:\n{df[sales_cols].describe().to_string()}\n"
+        except Exception as fallback_error:
+            output += f"⚠️ Fallback analysis also failed: {str(fallback_error)}\n"
     
     # Truncate if too long
     if len(output) > 3000:

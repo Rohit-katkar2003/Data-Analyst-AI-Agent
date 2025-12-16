@@ -1,6 +1,8 @@
+# agents/nodes/eda_engine.py
 from typing import Dict, Any
 import pandas as pd
 import numpy as np
+from scipy import stats  # ← Add this import
 from agents.state import AnalystState
 from utils.statistical_analysis import perform_statistical_tests, analyze_trends
 

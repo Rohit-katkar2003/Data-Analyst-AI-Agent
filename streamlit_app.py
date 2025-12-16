@@ -199,7 +199,7 @@ if uploaded_file:
 
                 try:
                     response = requests.post(
-                        f"{BACKEND_URL}/api/v1/analyze",
+                        f"{BACKEND_URL}/api/v1/analyze/",
                         files=files,
                         data=data,
                         timeout=60
@@ -243,7 +243,8 @@ if st.session_state.analysis_done:
     with tab2:
         insights = result.get("insights", [])
         if insights:
-            for i, insight in enumerate(insights, 1):
+            for i, insight in enumerate(insights, 1): 
+                print("insights:",insight)
                 title = insight.get('title', f'Insight {i}')
                 with st.expander(f"💡 {title}"):
                     if insight.get("what"):

@@ -1,6 +1,7 @@
+# utils/statistical_analysis.py
 import pandas as pd
 import numpy as np
-from scipy import stats
+from scipy import stats  # ← Add this import
 
 def perform_statistical_tests(df: pd.DataFrame, query: str) -> str:
     """Perform relevant statistical tests based on data"""
