@@ -1,20 +1,51 @@
-from typing import TypedDict, List, Dict, Any
+from __future__ import annotations
+
+from typing import Any, TypedDict
+
 import pandas as pd
 
-class AnalystState(TypedDict):
+
+class AnalystState(TypedDict, total=False):
+    # input
     df: pd.DataFrame
     user_query: str
+    dataset_id: str
+
+    # profiling
     enriched_query: str
     schema_info: str
     missing_info: str
     outlier_info: str
     data_quality_score: float
+    quality_breakdown: dict
+    facts: dict
+
+    # EDA
     eda_summary: str
     statistical_tests: str
     trend_analysis: str
-    insights: str
+
+    # agent / tools
+    agent_answer: str
     analysis_plan: str
-    executed_code: str
+    tool_trace: list[dict]
+    tool_catalogue: list[dict]
+    mcp_info: dict
     code_output: str
-    visualizations: List[str]
+    executed_code: str
+
+    # insights
+    insights: dict
+    insights_markdown: str
+
+    # visuals / report
+    charts: list[dict]
+    visualizations: list[str]
     final_report: str
+    report_id: str
+
+    # observability / diagnostics
+    trace_id: str
+    trace_url: str
+    errors: list[str]
+    timings: dict[str, Any]

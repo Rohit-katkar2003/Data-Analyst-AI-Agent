@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Data Analyst AI Agent</title>
+  <meta name="description" content="Tool-using AI data analyst with MCP tools, Langfuse observability and grounded insights.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23257de0'/><text x='16' y='22' font-size='18' text-anchor='middle' fill='white'>◈</text></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="https://cdn.plot.ly/plotly-4.1.1.min.js" charset="utf-8"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">◈</span>
+        Data Analyst <span class="brand-tag">AI</span>
+      </div>
+      <nav class="topnav">
+        <button data-scroll="workspace">Workspace</button>
+        <button data-scroll="results">Results</button>
+        <button id="evalsNavBtn">Evals</button>
+        <a href="/docs" target="_blank" rel="noopener">API</a>
+      </nav>
+      <div class="topbar-right">
+        <span id="providerBadge" class="badge"><span class="dot"></span> loading</span>
+        <span id="langfuseBadge" class="badge"><span class="dot"></span> Langfuse</span>
+        <span id="mcpBadge" class="badge"><span class="dot"></span> MCP</span>
+        <button id="themeToggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Tool-using analysis agent</p>
+        <h1>Ask your data a real question.</h1>
+        <p class="lede">
+          Upload a CSV. The agent profiles it, queries it with pandas and SQL, calls MCP tools,
+          and returns insights grounded in the computed facts — with interactive charts and a
+          downloadable report.
+        </p>
+        <div class="chips">
+          <span class="chip">LangGraph agent</span>
+          <span class="chip">MCP data tools</span>
+          <span class="chip">Langfuse tracing</span>
+          <span class="chip">Grounded insights</span>
+          <span class="chip">Eval harness</span>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><div class="label">Provider</div><div class="value small" id="statProvider">—</div></div>
+        <div class="hero-stat"><div class="label">Model</div><div class="value small" id="statModel">—</div></div>
+        <div class="hero-stat"><div class="label">MCP tools</div><div class="value" id="statMcp">—</div></div>
+        <div class="hero-stat"><div class="label">Tracing</div><div class="value small" id="statTracing">—</div></div>
+      </div>
+    </section>
+
+    <section id="workspace" class="workspace">
+      <aside class="panel input-panel">
+        <div class="panel-head">
+          <h2>1 · Dataset</h2>
+          <span class="muted" id="fileMeta">No file selected</span>
+        </div>
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload a CSV file">
+          <div class="dz-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <path d="M17 8l-5-5-5 5"></path>
+              <path d="M12 3v12"></path>
+            </svg>
+          </div>
+          <strong>Drop a CSV here</strong>
+          <span>or click to browse · UTF-8 and Latin-1 supported</span>
+        </div>
+        <input type="file" id="fileInput" accept=".csv,text/csv" hidden>
+
+        <div id="datasetSummary" class="dataset-summary hidden">
+          <div class="ds-head"><span class="name" id="dsName">dataset.csv</span><span class="muted" id="dsSize"></span></div>
+          <div class="ds-stats">
+            <div class="ds-stat"><div class="k">Rows</div><div class="v" id="dsRows">—</div></div>
+            <div class="ds-stat"><div class="k">Columns</div><div class="v" id="dsCols">—</div></div>
+            <div class="ds-stat"><div class="k">Size</div><div class="v" id="dsMissing">—</div></div>
+          </div>
+          <div class="ds-table" id="dsPreview"></div>
+        </div>
+
+        <div class="panel-head" style="margin-top:22px">
+          <h2>2 · Question</h2>
+        </div>
+        <textarea id="queryInput" placeholder="e.g. Which product line generates the most revenue, and why?"></textarea>
+        <div class="examples" id="examples">
+          <button class="example">Which product line generates the most revenue?</button>
+          <button class="example">Which country has the highest sales share?</button>
+          <button class="example">How did sales trend over time?</button>
+          <button class="example">How good is the data quality?</button>
+        </div>
+        <button id="runBtn" class="btn primary" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 3l14 9-14 9V3z"></path>
+          </svg>
+          Run analysis
+        </button>
+        <p class="hint">The agent calls tools, so expect 30–90 seconds.</p>
+      </aside>
+
+      <section class="panel output-panel">
+        <div id="emptyState" class="empty-state">
+          <div>
+            <div class="es-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3v18h18"></path>
+                <path d="M7 15l4-5 3 3 5-7"></path>
+              </svg>
+            </div>
+            <h2>Your analysis will appear here</h2>
+            <p>Upload a dataset, ask a question, and the agent will show its evidence, insights, charts and data-quality checks.</p>
+          </div>
+        </div>
+
+        <div id="progressPanel" class="progress-panel hidden">
+          <div class="progress-head">
+            <h2>Analysis in progress</h2>
+            <span class="timer" id="progressTimer">0.0s</span>
+          </div>
+          <ol class="stepper" id="stepper"></ol>
+          <div class="live-log" id="liveLog"></div>
+        </div>
+
+        <div id="results" class="results hidden">
+          <div class="results-head">
+            <div>
+              <p class="eyebrow">Analysis complete</p>
+              <h2 id="resultHeadline"></h2>
+            </div>
+            <div class="results-actions">
+              <a id="reportLink" class="btn ghost small" target="_blank" rel="noopener">Open report</a>
+              <button id="newAnalysisBtn" class="btn ghost small">New analysis</button>
+            </div>
+          </div>
+
+          <div id="kpis" class="kpis"></div>
+
+          <div class="tabs" id="resultTabs">
+            <button class="tab active" data-tab="insights">Insights</button>
+            <button class="tab" data-tab="charts">Charts</button>
+            <button class="tab" data-tab="quality">Data quality</button>
+            <button class="tab" data-tab="agent">Agent trace</button>
+          </div>
+
+          <div id="tab-insights" class="tab-panel active"></div>
+          <div id="tab-charts" class="tab-panel"></div>
+          <div id="tab-quality" class="tab-panel"></div>
+          <div id="tab-agent" class="tab-panel"></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="evals" class="panel evals-panel hidden">
+      <div class="evals-head">
+        <div>
+          <p class="eyebrow">Evaluation harness</p>
+          <h2>Measure the agent, not just the demo</h2>
+          <p class="muted" style="font-size:13px;margin-top:4px">
+            Runs the golden cases against the sample dataset and scores number accuracy,
+            keyword recall, insight structure and grounding.
+          </p>
+        </div>
+        <div class="evals-controls">
+          <label>Cases <input type="number" id="evalLimit" min="1" max="20" value="3"></label>
+          <label><input type="checkbox" id="evalJudge"> LLM judge</label>
+          <button id="runEvalsBtn" class="btn primary small" style="width:auto">Run evals</button>
+        </div>
+      </div>
+      <div id="evalProgress" class="eval-progress"></div>
+      <div id="evalSummary" class="eval-summary"></div>
+      <div id="evalTable"></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Data Analyst AI Agent · LangGraph + MCP + Langfuse</span>
+      <span>Insights are grounded against a computed fact sheet.</span>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

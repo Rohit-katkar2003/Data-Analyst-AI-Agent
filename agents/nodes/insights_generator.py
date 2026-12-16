@@ -1,66 +1,149 @@
-from typing import Dict, Any
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.schema.output_parser import StrOutputParser
-from core.config import settings
-from agents.state import AnalystState
+from __future__ import annotations
 
-def generate_insights_node(state: AnalystState) -> AnalystState:
-    """Generate actionable business insights"""
-    llm = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash-lite",
-        google_api_key=settings.GOOGLE_API_KEY,
-        temperature=0.2,
-        max_tokens=2000
+import logging
+import time
+from typing import Any
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from agents.state import AnalystState
+from core.llm import get_llm
+from core.observability import get_callback_handler
+from utils.facts import compact_fact_sheet
+from utils.insights import (
+    bundle_to_dict,
+    bundle_to_markdown,
+    fallback_bundle,
+    ground_bundle,
+    parse_insights,
+)
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You are a senior business analyst presenting to executives.
+
+Return ONLY a JSON object with this exact shape:
+{
+  "headline": "one sentence that answers the business question",
+  "insights": [
+    {
+      "title": "short, specific headline",
+      "what": "the finding, with exact numbers from the evidence",
+      "why": "the most likely driver, grounded in the evidence",
+      "impact": "the business consequence",
+      "action": "a specific, actionable recommendation",
+      "confidence": "high | medium | low",
+      "evidence": ["column=value", "metric=number"]
+    }
+  ],
+  "caveats": ["limitations a decision-maker should know"]
+}
+
+Rules:
+- 3 to 5 insights. Quality over quantity.
+- Every number MUST appear in the fact sheet or tool results. Never estimate.
+- Use real column names and category values.
+- If the evidence does not support a claim, omit the claim.
+- Keep each field to 1-2 sentences.
+- Be concise. Do not reason beyond the supplied evidence.
+- Do not wrap the JSON in markdown fences."""
+
+
+def _evidence_text(state: AnalystState) -> str:
+    parts = []
+    for item in (state.get("tool_trace") or [])[-8:]:
+        parts.append(f"[{item.get('tool')}] {item.get('result_preview', '')}")
+    return "\n\n".join(parts)[:3000]
+
+
+def _build_prompt(state: AnalystState, *, compact: bool = True) -> str:
+    facts = state.get("facts") or {}
+    if compact:
+        evidence = compact_fact_sheet(facts, max_chars=5000)
+        tool_text = _evidence_text(state)[:2500]
+        answer = (state.get("agent_answer") or "")[:2500]
+    else:
+        # Minimal retry: the agent answer already contains the key numbers.
+        evidence = compact_fact_sheet(facts, max_chars=2500)
+        tool_text = ""
+        answer = (state.get("agent_answer") or "")[:1800]
+    return (
+        f"Business question: {state.get('user_query', '')}\n\n"
+        f"Evidence:\n{evidence}\n\n"
+        f"Tool results:\n{tool_text}\n\n"
+        f"Agent analysis:\n{answer}\n\n"
+        "Return the JSON now."
     )
-    
-    prompt = ChatPromptTemplate.from_template("""
-    You are a senior business analyst presenting to executives. Analyze the data and provide insights.
-    
-    Business Question: {user_query}
-    
-    Data Analysis Results:
-    {eda_summary}
-    
-    Computation Output:
-    {code_output}
-    
-    Data Quality: {data_quality_score:.1%}
-    
-    Your Task:
-    Provide 3-5 KEY INSIGHTS that directly answer the business question. Use this EXACT format:
-    
-    🎯 **INSIGHT #1: [Clear one-line summary]**
-    - What: [Specific finding with exact numbers from the data]
-    - Why: [Root cause analysis based on evidence]
-    - Impact: [Business consequence or implication]
-    - Action: [Specific, actionable recommendation]
-    
-    🎯 **INSIGHT #2: [Clear one-line summary]**
-    - What: [Specific finding with exact numbers from the data]
-    - Why: [Root cause analysis based on evidence]
-    - Impact: [Business consequence or implication]
-    - Action: [Specific, actionable recommendation]
-    
-    CRITICAL RULES:
-    1. Use ONLY numbers and facts that appear in the data analysis above
-    2. Do NOT make up or assume values that aren't shown
-    3. Each insight must directly relate to answering the user's question
-    4. Be specific - use actual column names, categories, and values from the data
-    5. If you cannot find specific data to support a claim, don't make that claim
-    6. Focus on the most impactful findings only (3-5 insights maximum)
-    7. Keep each section concise (1-2 sentences max)
-    
-    Remember: Accuracy is more important than quantity. Only include insights you can support with the data provided.
-    """)
-    
-    chain = prompt | llm | StrOutputParser()
-    insights = chain.invoke({
-        "user_query": state["user_query"],
-        "eda_summary": state["eda_summary"][:4000],  # More context
-        "code_output": state["code_output"][:3000],
-        "data_quality_score": state["data_quality_score"]
-    })
-    
-    state["insights"] = insights
-    return state
+
+
+async def _invoke_json(llm, prompt: str, call_config: dict) -> str:
+    from core.config import settings
+
+    if settings.resolved_provider == "google":
+        # Gemini uses its own structured-output path; a plain prompt is the
+        # safest fallback and the parser tolerates surrounding prose.
+        json_llm = llm
+    else:
+        json_llm = llm.bind(response_format={"type": "json_object"})
+    response = await json_llm.ainvoke(
+        [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)],
+        config=call_config,
+    )
+    return response.content if isinstance(response.content, str) else str(response.content)
+
+
+async def generate_insights_node(state: AnalystState) -> dict:
+    started = time.perf_counter()
+    facts = state.get("facts") or {}
+    errors = list(state.get("errors") or [])
+
+    bundle = None
+    handler = get_callback_handler()
+    call_config: dict[str, Any] = {}
+    if handler is not None:
+        call_config["callbacks"] = [handler]
+
+    try:
+        llm = get_llm(temperature=0.2, max_tokens=8192)
+        # First attempt: focused evidence pack.
+        text = await _invoke_json(llm, _build_prompt(state, compact=True), call_config)
+        bundle = parse_insights(text)
+
+        # Second attempt: minimal prompt, in case the model over-reasoned.
+        if bundle is None:
+            logger.warning("Insight JSON parse failed; retrying with a minimal prompt")
+            text = await _invoke_json(llm, _build_prompt(state, compact=False), call_config)
+            bundle = parse_insights(text)
+    except Exception as exc:
+        logger.warning("Insight generation failed: %s", exc)
+        errors.append(f"Insight generation failed: {type(exc).__name__}: {exc}")
+        # One retry with the minimal prompt after a length/parse failure.
+        try:
+            llm = get_llm(temperature=0.2, max_tokens=8192)
+            text = await _invoke_json(llm, _build_prompt(state, compact=False), call_config)
+            bundle = parse_insights(text)
+        except Exception as retry_exc:
+            logger.warning("Insight retry failed: %s", retry_exc)
+            errors.append(f"Insight retry failed: {type(retry_exc).__name__}: {retry_exc}")
+
+    if bundle is None or not bundle.insights:
+        bundle = fallback_bundle(
+            facts,
+            reason="Insights were computed deterministically because the language model did not return valid JSON.",
+        )
+
+    # Ground against the fact sheet plus the tool evidence.
+    grounding_corpus = dict(facts)
+    grounding_corpus["tool_evidence"] = _evidence_text(state)
+    grounding_corpus["agent_answer"] = state.get("agent_answer", "")
+    bundle = ground_bundle(bundle, grounding_corpus)
+
+    timings = dict(state.get("timings") or {})
+    timings["generate_insights"] = round(time.perf_counter() - started, 3)
+
+    return {
+        "insights": bundle_to_dict(bundle),
+        "insights_markdown": bundle_to_markdown(bundle),
+        "errors": errors,
+        "timings": timings,
+    }

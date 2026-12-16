@@ -1,307 +1,297 @@
-import streamlit as st
-import requests
+"""Optional Streamlit client for the Data Analyst AI Agent.
+
+Start the FastAPI backend first (``python app.py``), then run:
+
+    streamlit run streamlit_app.py
+"""
+from __future__ import annotations
+
+import time
+
 import pandas as pd
-import base64
+import plotly.graph_objects as go
+import requests
+import streamlit as st
+import streamlit.components.v1 as components
 
 BACKEND_URL = "http://localhost:8000"
+API = f"{BACKEND_URL}/api/v1"
 
-# ---------------- PAGE CONFIG ----------------
 st.set_page_config(
-    page_title="AI Data Analyst",
+    page_title="Data Analyst AI Agent",
+    page_icon="◈",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded",
 )
 
-# ---------------- CUSTOM CSS (MODERN + VIBRANT) ----------------
-st.markdown("""
-<style>
-    /* Global */
-    .main {
-        background: linear-gradient(135deg, #f5f7fa 0%, #e4edf9 100%);
-        padding: 20px;
-    }
-    body {
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    }
+st.markdown(
+    """
+    <style>
+      .block-container { padding-top: 2rem; max-width: 1280px; }
+      .hero {
+        background: linear-gradient(120deg, #257de0 0%, #1757ac 100%);
+        color: #fff; border-radius: 18px; padding: 26px 30px; margin-bottom: 22px;
+      }
+      .hero h1 { margin: 0; font-size: 30px; letter-spacing: -0.02em; }
+      .hero p { margin: 8px 0 0; opacity: .9; }
+      .insight {
+        border: 1px solid #e7e7e7; border-radius: 12px; padding: 16px 18px;
+        margin-bottom: 12px; background: #fcfcfd;
+      }
+      .insight h4 { margin: 0 0 8px; color: #1757ac; }
+      .insight .meta { font-size: 12px; color: #666; margin-bottom: 8px; }
+      .insight .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .insight .grid b { color: #666; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+      .insight .grid p { margin: 2px 0 0; font-size: 13px; }
+      .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #eaf3fe; color: #1757ac; margin-right: 6px; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-    /* Header Gradient */
-    .gradient-header {
-        background: linear-gradient(90deg, #4f46e5, #7c3aed, #ec4899);
-        padding: 30px 20px;
-        border-radius: 20px;
-        color: white;
-        text-align: center;
-        box-shadow: 0 10px 30px rgba(124, 58, 237, 0.3);
-        margin-bottom: 30px;
-        transition: transform 0.3s ease, box-shadow 0.3s ease;
-    }
-    .gradient-header:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 12px 35px rgba(124, 58, 237, 0.45);
-    }
+st.markdown(
+    """
+    <div class="hero">
+      <h1>◈ Data Analyst AI Agent</h1>
+      <p>Upload a CSV · ask a question · get grounded insights, interactive charts and an evidence trail.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-    /* Metrics & Cards */
-    .metric-box {
-        background: white;
-        padding: 20px;
-        border-radius: 16px;
-        box-shadow: 0 6px 20px rgba(0,0,0,0.08);
-        text-align: center;
-        transition: all 0.3s ease;
-        border: 1px solid #eaeaef;
-    }
-    .metric-box:hover {
-        transform: translateY(-5px);
-        box-shadow: 0 10px 25px rgba(0,0,0,0.12);
-        border-color: #c7d2fe;
-    }
-
-    /* Buttons */
-    .stButton>button {
-        background: linear-gradient(90deg, #4f46e5, #7c3aed);
-        color: white;
-        border: none;
-        padding: 12px 24px;
-        border-radius: 12px;
-        font-weight: 600;
-        transition: all 0.3s ease;
-        box-shadow: 0 4px 15px rgba(124, 58, 237, 0.4);
-    }
-    .stButton>button:hover {
-        background: linear-gradient(90deg, #4338ca, #6d28d9);
-        transform: scale(1.03);
-        box-shadow: 0 6px 20px rgba(124, 58, 237, 0.6);
-    }
-
-    /* Tabs */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 24px;
-    }
-    .stTabs [data-baseweb="tab"] {
-        height: 50px;
-        white-space: pre-wrap;
-        background-color: #f0f4ff !important;
-        border-radius: 12px 12px 0 0;
-        color: #4f46e5 !important;
-        font-weight: 600;
-        border: none !important;
-        box-shadow: none !important;
-    }
-    .stTabs [aria-selected="true"] {
-        background: linear-gradient(90deg, #4f46e5, #7c3aed) !important;
-        color: white !important;
-    }
-
-    /* Expander */
-    .streamlit-expanderHeader {
-        font-weight: 600 !important;
-        background-color: #f0f4ff !important;
-        border-radius: 10px !important;
-        padding: 10px !important;
-    }
-
-    /* Dataframe */
-    .dataframe {
-        border-radius: 12px;
-        overflow: hidden;
-        border: 1px solid #e2e8f0;
-    }
-
-    /* Small Text */
-    .small-text {
-        color: #718096;
-        font-size: 13px;
-    }
-
-    /* Divider */
-    hr {
-        border-top: 2px solid #e2e8f0;
-        margin: 2rem 0;
-    }
-
-    /* Animations */
-    @keyframes fadeIn {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: translateY(0); }
-    }
-    .fade-in {
-        animation: fadeIn 0.6s ease forwards;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-# ---------------- SESSION STATE ----------------
-if "analysis_done" not in st.session_state:
-    st.session_state.analysis_done = False
 if "result" not in st.session_state:
     st.session_state.result = None
+if "eval_run" not in st.session_state:
+    st.session_state.eval_run = None
 
-# ---------------- HEADER ----------------
-st.markdown("""
-<div class="gradient-header fade-in">
-    <h1>🎯 AI Data Analyst Pro</h1>
-    <p>Upload CSV • Ask Natural Questions • Get AI-Powered Insights & Visuals</p>
-</div>
-""", unsafe_allow_html=True)
 
-# ---------------- FILE UPLOAD ----------------
-st.subheader("📁 Step 1: Upload Your Dataset")
+def api_get(path: str):
+    try:
+        response = requests.get(f"{API}{path}", timeout=30)
+        if response.status_code == 200:
+            return response.json()
+    except Exception:
+        return None
+    return None
 
-uploaded_file = st.file_uploader(
-    "Drag & drop your CSV file here",
-    type=["csv"],
-    help="Supports UTF-8 and Latin-1 encoded CSV files"
+
+# --------------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.header("Dataset")
+    uploaded = st.file_uploader("Upload a CSV", type=["csv"])
+    if uploaded:
+        try:
+            preview = pd.read_csv(uploaded, nrows=5, encoding="utf-8")
+        except Exception:
+            uploaded.seek(0)
+            preview = pd.read_csv(uploaded, nrows=5, encoding="latin-1")
+        st.caption(f"{uploaded.name} · {uploaded.size / 1024:.1f} KB")
+        st.dataframe(preview, use_container_width=True, height=180)
+
+    st.header("Question")
+    query = st.text_area(
+        "Ask in plain English",
+        placeholder="Which product line generates the most revenue?",
+        height=90,
+    )
+    run = st.button("Run analysis", type="primary", use_container_width=True)
+    st.caption("The agent calls tools; expect 30–90 seconds.")
+
+    status = api_get("/config")
+    if status:
+        st.divider()
+        st.caption(f"Provider: **{status.get('provider')}**")
+        st.caption(f"Model: `{status.get('model')}`")
+        st.caption(f"MCP: {'on' if status.get('mcp_enabled') else 'off'}")
+        st.caption(f"Langfuse: {'on' if status.get('langfuse_enabled') else 'off'}")
+
+# ------------------------------------------------------------------- analysis
+if run:
+    if not uploaded:
+        st.error("Upload a CSV first.")
+    elif not query.strip():
+        st.error("Enter a question first.")
+    else:
+        with st.spinner("The agent is profiling, querying and synthesising…"):
+            try:
+                uploaded.seek(0)
+                response = requests.post(
+                    f"{API}/analyze",
+                    files={"file": (uploaded.name, uploaded.getvalue(), "text/csv")},
+                    data={"user_query": query.strip()},
+                    timeout=300,
+                )
+                if response.status_code == 200:
+                    st.session_state.result = response.json()
+                else:
+                    detail = response.json().get("detail", response.text)
+                    st.error(f"Analysis failed ({response.status_code}): {detail}")
+            except Exception as exc:
+                st.error(f"Connection error: {exc}")
+
+result = st.session_state.result
+if not result:
+    st.info("Upload a dataset and ask a question to begin.")
+    st.stop()
+
+insights = result.get("insights") or {}
+quality = result.get("quality_breakdown") or {}
+
+st.subheader(insights.get("headline") or "Analysis complete")
+
+k1, k2, k3, k4, k5, k6 = st.columns(6)
+k1.metric("Rows", f"{result.get('total_rows', 0):,}")
+k2.metric("Columns", result.get("total_columns", 0))
+k3.metric("Quality", f"{result.get('data_quality_score', 0) * 100:.0f}%")
+k4.metric("Missing", f"{result.get('missing_count', 0):,}")
+k5.metric("Execution", f"{result.get('execution_time', 0):.1f}s")
+k6.metric("Tool calls", result.get("tool_call_count", 0))
+
+tab_insights, tab_charts, tab_quality, tab_agent, tab_report, tab_evals = st.tabs(
+    ["Insights", "Charts", "Data quality", "Agent trace", "Report", "Evals"]
 )
 
-if uploaded_file:
-    try:
-        df_preview = pd.read_csv(uploaded_file, nrows=5, encoding="utf-8")
-    except:
-        df_preview = pd.read_csv(uploaded_file, nrows=5, encoding="latin-1")
+with tab_insights:
+    items = insights.get("insights") or []
+    if not items:
+        st.warning("No insights were generated. Check the agent trace.")
+    for item in items:
+        confidence = str(item.get("confidence", "medium")).lower()
+        grounded = "verified" if item.get("grounded") else "review numbers"
+        evidence = "".join(f"<li>{e}</li>" for e in item.get("evidence") or [])
+        st.markdown(
+            f"""
+            <div class="insight">
+              <h4>{item.get('title', 'Insight')}</h4>
+              <div class="meta">
+                <span class="pill">{confidence} confidence</span>
+                <span class="pill">{grounded}</span>
+              </div>
+              <div class="grid">
+                <div><b>What</b><p>{item.get('what', '')}</p></div>
+                <div><b>Why</b><p>{item.get('why', '')}</p></div>
+                <div><b>Impact</b><p>{item.get('impact', '')}</p></div>
+                <div><b>Action</b><p>{item.get('action', '')}</p></div>
+              </div>
+              {f'<div class="meta" style="margin-top:10px"><b>Evidence</b><ul>{evidence}</ul></div>' if evidence else ''}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    for caveat in insights.get("caveats") or []:
+        st.warning(caveat)
 
-    st.success("✅ File uploaded successfully!")
+with tab_charts:
+    charts = result.get("charts") or []
+    if not charts:
+        st.info("No charts were generated.")
+    for index in range(0, len(charts), 2):
+        columns = st.columns(2)
+        for offset, chart in enumerate(charts[index : index + 2]):
+            with columns[offset]:
+                figure = chart["figure"]["light"]
+                fig = go.Figure(data=figure.get("data", []), layout=figure.get("layout", {}))
+                fig.update_layout(height=340, margin=dict(l=40, r=20, t=30, b=40))
+                st.plotly_chart(fig, use_container_width=True)
+                st.caption(chart.get("insight", ""))
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.markdown('<div class="metric-box"><h3>📋 Preview Rows</h3><h2>{}</h2></div>'.format(df_preview.shape[0]), unsafe_allow_html=True)
-    with c2:
-        st.markdown('<div class="metric-box"><h3>🗂 Columns</h3><h2>{}</h2></div>'.format(df_preview.shape[1]), unsafe_allow_html=True)
-    with c3:
-        st.markdown('<div class="metric-box"><h3>📏 File Size</h3><h2>{} KB</h2></div>'.format(round(uploaded_file.size / 1024, 2)), unsafe_allow_html=True)
+with tab_quality:
+    q1, q2, q3, q4 = st.columns(4)
+    q1.metric("Completeness", f"{quality.get('completeness', 0) * 100:.0f}%")
+    q2.metric("Uniqueness", f"{quality.get('uniqueness', 0) * 100:.0f}%")
+    q3.metric("Consistency", f"{quality.get('consistency', 0) * 100:.0f}%")
+    q4.metric("Validity", f"{quality.get('validity', 0) * 100:.0f}%")
+    st.markdown("**Missing values**")
+    st.code(result.get("missing_info") or "No missing-value detail.")
+    st.markdown("**Outliers**")
+    st.code(result.get("outlier_info") or "No outlier detail.")
+    st.markdown("**Statistical tests**")
+    st.code(result.get("statistical_tests") or "No tests were applicable.")
+    st.markdown("**Trend analysis**")
+    st.code(result.get("trend_analysis") or "No time-series data detected.")
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.dataframe(df_preview, use_container_width=True, height=200)
+with tab_agent:
+    st.markdown("**Agent answer**")
+    st.write(result.get("agent_answer") or "No answer recorded.")
+    trace = result.get("tool_trace") or []
+    if trace:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "tool": item.get("tool"),
+                        "arguments": str(item.get("args")),
+                        "result": (item.get("result_preview") or "")[:300],
+                    }
+                    for item in trace
+                ]
+            ),
+            use_container_width=True,
+            height=260,
+        )
+    else:
+        st.info("No tool calls recorded.")
+    if result.get("trace_url"):
+        st.markdown(f"[Open Langfuse trace]({result['trace_url']})")
+    for error in result.get("errors") or []:
+        st.warning(error)
 
-# ---------------- QUERY ----------------
-if uploaded_file:
-    st.subheader("💬 Step 2: Ask Your Question")
+with tab_report:
+    report_id = result.get("report_id")
+    if report_id:
+        try:
+            report = requests.get(f"{API}/analyze/report/{report_id}", timeout=30)
+            if report.status_code == 200:
+                st.download_button(
+                    "Download HTML report",
+                    data=report.content,
+                    file_name=f"data-analyst-{report_id}.html",
+                    mime="text/html",
+                    use_container_width=True,
+                )
+                components.html(report.text, height=620, scrolling=True)
+            else:
+                st.error("Report not found.")
+        except Exception as exc:
+            st.error(f"Could not load report: {exc}")
+    else:
+        st.info("No report id returned.")
 
-    query = st.text_area(
-        "Ask in plain English — e.g., 'What caused the drop in sales in Q3?'",
-        placeholder="Why did user engagement decline last month?",
-        height=80,
-        help="Be specific for better insights!"
-    )
+with tab_evals:
+    st.caption("Runs the golden cases against the sample dataset.")
+    limit = st.slider("Cases", 1, 7, 3)
+    judge = st.checkbox("Use LLM judge")
+    if st.button("Run evaluation"):
+        try:
+            started = requests.post(
+                f"{API}/evals/run",
+                json={"limit": limit, "judge": judge},
+                timeout=30,
+            ).json()
+            st.session_state.eval_run = started.get("run_id")
+        except Exception as exc:
+            st.error(f"Could not start evaluation: {exc}")
 
-    col1, col2 = st.columns([1, 5])
-    with col2:
-        run_btn = st.button("🚀 Run AI Analysis", use_container_width=True)
-
-    if run_btn:
-        if not query.strip():
-            st.error("⚠️ Please enter a meaningful question.")
-        else:
-            with st.spinner("🤖 AI is analyzing your data... This may take 10–30 seconds."):
-                files = {
-                    "file": (uploaded_file.name, uploaded_file.getvalue(), "text/csv")
-                }
-                data = {"user_query": query}
-
-                try:
-                    response = requests.post(
-                        f"{BACKEND_URL}/api/v1/analyze/",
-                        files=files,
-                        data=data,
-                        timeout=60
-                    )
-
-                    if response.status_code == 200:
-                        st.session_state.result = response.json()
-                        st.session_state.analysis_done = True
-                    else:
-                        st.error(f"❌ Analysis failed (Error {response.status_code})")
-                except Exception as e:
-                    st.error(f"⚠️ Connection error: {str(e)}")
-
-# ---------------- RESULTS ----------------
-if st.session_state.analysis_done:
-    result = st.session_state.result
-
-    st.divider()
-    st.subheader("✨ AI-Powered Insights Dashboard")
-
-    # -------- KPIs --------
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("📊 Data Quality", f"{int(result.get('data_quality_score', 0)*100)}%")
-    k2.metric("🔢 Total Rows", result.get("total_rows", "N/A"))
-    k3.metric("🗂 Columns", result.get("total_columns", "N/A"))
-    k4.metric("⚠️ Missing Cells", result.get("missing_count", "N/A"))
-
-    # -------- TABS --------
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["📈 Overview", "🎯 Key Insights", "🖼 Smart Visuals", "📄 Full Report"]
-    )
-
-    # -------- OVERVIEW --------
-    with tab1:
-        st.info("🧠 Contextual summary generated by AI based on your dataset and question.")
-        st.markdown(f"**Your Question:** *{query}*")
-        summary = result.get("summary", "No overview generated.")
-        st.write(summary)
-
-    # -------- INSIGHTS --------
-    with tab2:
-        insights = result.get("insights", [])
-        if insights:
-            for i, insight in enumerate(insights, 1): 
-                print("insights:",insight)
-                title = insight.get('title', f'Insight {i}')
-                with st.expander(f"💡 {title}"):
-                    if insight.get("what"):
-                        st.markdown(f"**What happened?** {insight['what']}")
-                    if insight.get("why"):
-                        st.markdown(f"**Why it happened?** {insight['why']}")
-                    if insight.get("impact"):
-                        st.markdown(f"**Business Impact:** {insight['impact']}")
-                    if insight.get("action"):
-                        st.markdown(f"**Recommended Action:** {insight['action']}")
-        else:
-            st.warning("No actionable insights generated. Try rephrasing your question.")
-
-    # -------- VISUALS --------
-    with tab3:
-        st.subheader("🎨 AI-Generated Visualizations")
-        visuals = result.get("visualizations", [])
-        if visuals:
-            for i in range(0, len(visuals), 2):
-                cols = st.columns(2)
-                for j, idx in enumerate([i, i+1]):
-                    if idx < len(visuals):
-                        with cols[j]:
-                            try:
-                                image_bytes = base64.b64decode(visuals[idx])
-                                st.image(image_bytes, use_column_width=True, caption=f"Figure {idx+1}")
-                            except Exception as e:
-                                st.error(f"Failed to load image {idx+1}")
-        else:
-            st.info("No visualizations generated.")
-
-    # -------- REPORT --------
-
-    with tab4:
-        st.subheader("📥 Download Full Report")
-        st.write("Get a complete HTML report with all insights, charts, and recommendations.")
-
-        if st.button("⬇️ Generate & Download Report", key="download_btn"):
+    run_id = st.session_state.eval_run
+    if run_id:
+        placeholder = st.empty()
+        job: dict = {}
+        for _ in range(180):
             try:
-                r = requests.get(f"{BACKEND_URL}/api/v1/analyze/report", timeout=30)
-                if r.status_code == 200:
-                    st.download_button(
-                        label="✅ Click to Download Full Report",
-                        data=r.content,
-                        file_name="AI_Data_Analyst_Report.html",
-                        mime="text/html",
-                        key="download_report"
-                    )
-                else:
-                    st.error("❌ Failed to generate report. Please try again.")
-            except Exception as e:
-                st.error(f"⚠️ Error: {str(e)}")
-
-    # -------- RESET BUTTON --------
-    st.divider()
-    col_center = st.columns([1, 2, 1])
-    with col_center[1]:
-        if st.button("🔄 Analyze Another Dataset", use_container_width=True):
-            st.session_state.clear()
-            st.experimental_rerun()
+                job = requests.get(f"{API}/evals/runs/{run_id}", timeout=30).json()
+            except Exception:
+                break
+            progress = job.get("progress") or {}
+            placeholder.info(f"Status: {job.get('status')} · {progress}")
+            if job.get("status") in {"completed", "failed"}:
+                break
+            time.sleep(2)
+        if job.get("status") == "completed":
+            payload = job.get("result") or {}
+            summary = payload.get("summary") or {}
+            st.json(summary)
+            rows = payload.get("cases") or []
+            if rows:
+                st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        elif job.get("status") == "failed":
+            st.error(job.get("error"))

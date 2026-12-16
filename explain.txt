@@ -1,0 +1,1154 @@
+================================================================================
+DATA ANALYST AI AGENT - COMPLETE PROJECT EXPLANATION
+================================================================================
+
+This file explains the whole project in simple language. It is written so you
+can use it for your resume, portfolio, GitHub README, and interview preparation.
+
+
+================================================================================
+1. PROJECT IN ONE LINE
+================================================================================
+
+An AI data analyst that takes a CSV file and a plain-English business question,
+then returns grounded insights, interactive charts, a downloadable HTML report,
+and a full evidence trail showing every tool call the AI made.
+
+Simple version:
+"You upload a spreadsheet, ask a question like 'Which product line makes the
+most money?', and the AI agent studies the data using real Python/SQL tools,
+then explains the answer with numbers, charts, and proof."
+
+
+================================================================================
+2. THE PROBLEM IT SOLVES
+================================================================================
+
+Normal LLM chatbots are bad at data analysis because:
+
+1. They guess numbers instead of calculating them.
+2. They cannot inspect a real dataset.
+3. They give generic advice with no proof.
+4. They cannot show how they reached an answer.
+5. They break when the CSV has encoding issues, missing values, or ID columns.
+
+This project solves those problems by:
+- Giving the LLM real tools (pandas, DuckDB SQL, statistics, chart creation).
+- Computing a "fact sheet" from the data BEFORE the LLM writes anything.
+- Checking every number in the AI's answer against that fact sheet.
+- Marking unsupported numbers as "review numbers" instead of trusting them.
+- Recording every tool call so the user can audit the result.
+
+
+================================================================================
+3. KEY FEATURES (RESUME KEY POINTS)
+================================================================================
+
+1. LangGraph multi-step agent workflow with 6 nodes.
+2. Bounded ReAct-style tool-calling loop (the LLM plans, calls tools, observes
+   results, and repeats up to a fixed step limit).
+3. 10 built-in analysis tools + 7 MCP tools.
+4. Sandboxed pandas code execution with AST validation.
+5. Read-only DuckDB SQL query tool.
+6. Automatic dataset profiling: schema, missing values, outliers, quality score.
+7. Statistical analysis: Shapiro-Wilk normality, Welch t-test, one-way ANOVA,
+   Pearson correlation, chi-square association tests.
+8. Time-series analysis with monthly aggregation and linear trend (R-squared).
+9. Structured insights in JSON: what / why / impact / action / confidence /
+   evidence.
+10. Fact-sheet grounding: every number is verified against computed facts.
+11. Deterministic fallback insights when the LLM fails or returns bad JSON.
+12. 7 automatically generated Plotly charts with light and dark themes.
+13. Self-contained HTML report with embedded Plotly.js (works offline).
+14. FastAPI backend with 15 REST endpoints and Server-Sent Events (SSE) progress.
+15. Single-page web UI with drag-and-drop upload, live progress, KPI cards,
+    insight cards, charts, quality meters, agent trace, and evals panel.
+16. Optional Streamlit client that talks to the same backend.
+17. MCP (Model Context Protocol) server exposing dataset tools over stdio.
+18. Langfuse observability: traces, spans, scores, latency, tool counts.
+19. Evaluation harness with 7 golden cases, 4 deterministic metrics, and an
+    optional LLM-as-judge.
+20. 22 unit tests covering profiling, tools, grounding, and metrics.
+21. Graceful degradation everywhere: no API key, no Langfuse, no MCP, bad CSV,
+    bad LLM JSON - the app still works or explains what failed.
+
+
+================================================================================
+4. TECH STACK
+================================================================================
+
+Language:
+- Python 3.13
+
+Backend:
+- FastAPI (REST API)
+- Uvicorn (ASGI server)
+- Pydantic v2 + pydantic-settings (validation and config)
+- Server-Sent Events (SSE) for live progress
+
+AI / Agents:
+- LangGraph (workflow orchestration)
+- LangChain Core (messages, tools, callbacks)
+- langchain-openai (SenseNova OpenAI-compatible endpoint)
+- langchain-google-genai (optional Gemini fallback)
+- SenseNova model: sensenova-6.8-flash-lite (default)
+- Google Gemini 2.5 Flash Lite (fallback)
+
+Data / Statistics:
+- pandas
+- NumPy
+- SciPy
+- DuckDB
+
+Visualization:
+- Plotly (interactive charts)
+- Plotly.js (browser rendering)
+
+Observability:
+- Langfuse v5 (tracing, spans, scores)
+
+Protocol:
+- MCP (Model Context Protocol) with FastMCP server over stdio
+- langchain-mcp-adapters
+
+Frontend:
+- HTML5, CSS3, vanilla JavaScript
+- Plotly.js
+- PapaParse (CSV preview in browser)
+- Optional Streamlit client
+
+Testing:
+- pytest
+- Playwright (headless UI smoke test)
+
+
+================================================================================
+5. HIGH-LEVEL ARCHITECTURE
+================================================================================
+
+CSV upload + question
+        |
+        v
+FastAPI endpoint (/api/v1/analyze or /analyze/stream)
+        |
+        v
+DataAnalystService (orchestration)
+        |
+        +--> Langfuse trace (optional)
+        +--> MCP toolkit (optional)
+        |
+        v
+LangGraph workflow
+        |
+        +--> 1. data_understanding  (profile + fact sheet)
+        +--> 2. eda_engine          (statistics + trends)
+        +--> 3. analysis_agent      (LLM <-> tools loop)
+        +--> 4. generate_insights   (JSON insights + grounding)
+        +--> 5. visualization       (Plotly charts)
+        +--> 6. report              (HTML report)
+        |
+        v
+JSON response + report id + trace url
+        |
+        v
+Web UI / Streamlit / API client
+
+
+================================================================================
+6. STEP-BY-STEP: WHAT HAPPENS WHEN A USER RUNS AN ANALYSIS
+================================================================================
+
+Step 1 - Upload
+The user uploads a CSV and types a question.
+The backend reads the file with multiple encodings (UTF-8, UTF-8-SIG, Latin-1,
+CP1252, ISO-8859-1). This matters because real-world CSVs are often not UTF-8.
+The file is saved to the uploads folder and given a dataset id.
+
+Step 2 - Data understanding
+The workflow profiles the dataset:
+- Detects the schema (numeric, categorical, datetime, text, unique id).
+- Converts likely date columns to real datetime values.
+- Finds missing values and labels severity.
+- Finds outliers using IQR and z-score.
+- Computes a data quality score.
+- Builds a "fact sheet" - a compact JSON summary of the data.
+
+The fact sheet contains:
+- Dataset shape and memory usage.
+- Quality breakdown.
+- The likely primary metric (for example SALES).
+- The likely dimensions (for example PRODUCTLINE, COUNTRY).
+- Numeric summaries (count, sum, mean, median, min, max, std).
+- Category summaries (top values and shares).
+- Group breakdowns (top groups by the metric).
+- Time trend (monthly totals, growth, slope, R-squared).
+- Statistical tests and correlations.
+- Column metadata.
+
+Step 3 - EDA engine
+The workflow runs deeper exploratory analysis:
+- Descriptive statistics and percentiles.
+- Categorical overview.
+- Shapiro-Wilk normality tests.
+- Pearson correlations.
+- Chi-square tests between categorical columns.
+- Time-series trend analysis.
+
+Step 4 - Analysis agent
+The LLM receives:
+- The business question.
+- The schema.
+- The data quality score.
+- The primary metric and candidate dimensions.
+
+It can call tools in a loop. Each tool call and result is recorded in a
+tool trace. The loop is bounded by MAX_AGENT_STEPS (default 6) so it cannot run
+forever. If the LLM fails, a deterministic evidence-gathering fallback runs the
+most useful tools automatically.
+
+Step 5 - Insight generation
+The LLM is asked to return strict JSON with 3-5 insights.
+Each insight has:
+- title
+- what (the finding)
+- why (the likely driver)
+- impact (business consequence)
+- action (recommendation)
+- confidence (high / medium / low)
+- evidence (column=value, metric=number)
+
+The JSON is parsed and validated with Pydantic. If parsing fails, the system
+retries with a smaller prompt. If it still fails, deterministic insights are
+computed directly from the fact sheet.
+
+Step 6 - Grounding
+Every number in the generated text is extracted and compared with the numbers
+in the fact sheet and tool results.
+- Abbreviations like 3.92M are understood.
+- Percentages and ratios are understood.
+- Simple derived values (like the gap between two shares) are allowed.
+- Years and small counts are allowed.
+- Anything else is marked as unsupported.
+
+An insight with unsupported numbers is shown as "review numbers" instead of
+"verified". This is the main trust feature of the project.
+
+Step 7 - Visualization
+The system builds up to 7 charts:
+1. Trend over time (line + trend line).
+2. Top dimension by metric (horizontal bar).
+3. Distribution histogram (with mean and median markers).
+4. Correlation heatmap (lower triangle).
+5. Composition of a category (record counts).
+6. Scatter plot with least-squares fit.
+7. Data quality dimensions (bar chart).
+
+Each chart is built twice: once for light mode and once for dark mode.
+Each chart has a one-line "what to notice" insight.
+Charts requested by the agent through the create_chart tool are merged in.
+
+Step 8 - Report
+A self-contained HTML report is generated with:
+- Headline and question.
+- KPI cards.
+- Data quality meters.
+- Insight cards with confidence and grounding badges.
+- Interactive charts.
+- Missing values, outliers, statistical tests, trends.
+- Agent answer and full tool trace.
+- Provider, model, report id, and trace id.
+
+Plotly.js is embedded once so the report works offline.
+
+Step 9 - Response
+The API returns a JSON payload with insights, charts, quality breakdown, tool
+trace, timings, errors, report id, and trace URL.
+The UI renders it in tabs: Insights, Charts, Data quality, Agent trace.
+
+
+================================================================================
+7. THE LANGGRAPH WORKFLOW
+================================================================================
+
+File: agents/workflow.py
+
+The workflow is a directed graph with 6 nodes:
+
+data_understanding -> eda_engine -> analysis_agent -> generate_insights
+-> visualization -> report -> END
+
+Why LangGraph?
+- Each step has one clear job.
+- State is passed between steps in a typed dictionary.
+- The graph is easy to extend (add a node, change an edge).
+- It supports both normal invocation and streaming updates.
+
+State object: agents/state.py
+It is a TypedDict holding the dataframe, query, profiling results, EDA results,
+agent answer, tool trace, insights, charts, report path, trace id, errors, and
+timings.
+
+
+================================================================================
+8. MODULE-BY-MODULE EXPLANATION
+================================================================================
+
+--------------------------------------------------------------------------------
+8.1 app/ - FastAPI application
+--------------------------------------------------------------------------------
+
+app/main.py
+- Creates the FastAPI app.
+- Adds CORS middleware.
+- Mounts the static UI.
+- Adds /health and / endpoints.
+- Starts observability on startup.
+
+app/api/v1/endpoints.py
+- POST /analyze: upload CSV + question, return full result.
+- POST /analyze/stream: same but streams stage events with SSE.
+- GET /analyze/report/{report_id}: download a report.
+- GET /analyze/report: download the latest report.
+- GET /datasets/{id}/preview: preview a saved dataset.
+- GET /tools: list built-in tools.
+- GET /mcp/tools: list live MCP tools.
+- GET /observability/status: Langfuse status.
+- GET /config: public config without secrets.
+- GET /evals/cases: golden evaluation cases.
+- POST /evals/run: start an evaluation job.
+- GET /evals/runs: list jobs.
+- GET /evals/runs/{id}: job status and result.
+- GET /evals/latest: latest evaluation result.
+
+app/schemas.py
+- Pydantic models for the API response: Insight, InsightBundle, ChartSpec,
+  ToolCall, AnalysisResponse, DatasetPreview, EvalRunRequest, EvalRunResponse.
+
+--------------------------------------------------------------------------------
+8.2 agents/ - LangGraph workflow
+--------------------------------------------------------------------------------
+
+agents/state.py
+- The shared state dictionary for the whole workflow.
+
+agents/workflow.py
+- Builds and compiles the graph.
+
+agents/nodes/data_understanding.py
+- Profiles the data and builds the fact sheet.
+
+agents/nodes/eda_engine.py
+- Runs statistical tests and trend analysis.
+
+agents/nodes/analysis_agent.py
+- The tool-calling agent.
+- Builds the toolset (built-in + MCP).
+- Sends the question and schema to the LLM.
+- Executes tool calls and records results.
+- Has a deterministic fallback if the LLM fails.
+
+agents/nodes/insights_generator.py
+- Asks the LLM for structured JSON insights.
+- Parses and validates the JSON.
+- Retries with a smaller prompt if needed.
+- Falls back to deterministic insights.
+- Grounds every number against the fact sheet.
+
+agents/nodes/visualizer.py
+- Builds the default chart set.
+- Merges charts requested by the agent.
+
+agents/nodes/reporter.py
+- Generates the HTML report and returns its path and id.
+
+--------------------------------------------------------------------------------
+8.3 tools/ - Tools available to the LLM
+--------------------------------------------------------------------------------
+
+tools/builtin.py
+Ten built-in tools:
+
+1. list_columns
+   Lists every column with dtype, missing count, and unique count.
+
+2. profile_dataset
+   Returns schema, missing values, outliers, and quality score.
+
+3. sample_rows
+   Returns the first n rows as text.
+
+4. run_pandas
+   Executes pandas code against the dataframe.
+   The code is parsed with Python's ast module and checked against a blocklist.
+   Imports, dunder access, file-writing methods, while loops, and dangerous
+   builtins are blocked. Only a safe set of builtins is available.
+
+5. sql_query
+   Runs read-only DuckDB SQL against a registered "df" table.
+   Only SELECT / WITH statements are allowed.
+   Write keywords and file-reading functions are blocked.
+
+6. group_summary
+   Group-by aggregation with sum, mean, median, count, min, or max.
+   Returns shares for sum/count.
+
+7. correlation_analysis
+   Returns the strongest Pearson correlations.
+
+8. time_series_analysis
+   Monthly trend, direction, slope, R-squared, and first-to-last change.
+
+9. statistical_test
+   Shapiro-Wilk normality, Welch t-test for two groups, or one-way ANOVA for
+   three or more groups.
+
+10. create_chart
+    Creates a bar, line, scatter, histogram, box, or heatmap chart and adds it
+    to the report.
+
+tools/registry.py
+- Combines built-in tools with MCP tools.
+- Produces a tool catalogue for the UI.
+
+tools/mcp_client.py
+- Reads mcp_config.json.
+- Spawns the local MCP server over stdio.
+- Loads the dataset into the MCP session.
+- Converts MCP tools into LangChain tools.
+- Hides the load_dataset tool from the model (the manager loads it).
+- Degrades gracefully if MCP is disabled or unavailable.
+
+--------------------------------------------------------------------------------
+8.4 mcp_servers/ - MCP data server
+--------------------------------------------------------------------------------
+
+mcp_servers/data_server.py
+A FastMCP server exposing 8 tools over stdio:
+1. load_dataset (used internally by the client, hidden from the model)
+2. dataset_profile
+3. dataset_columns
+4. dataset_sample
+5. dataset_sql
+6. dataset_value_counts
+7. dataset_group_summary
+8. dataset_time_series
+
+Why MCP?
+MCP is an open protocol for exposing tools to AI applications. Using it shows
+that the tools are not hard-coded into the agent - they can be added or swapped
+by changing configuration. The agent automatically discovers the tools.
+
+--------------------------------------------------------------------------------
+8.5 core/ - Configuration, LLM, observability, logging
+--------------------------------------------------------------------------------
+
+core/config.py
+- Loads settings from .env and environment variables.
+- Supports SenseNova (default) and Google Gemini (fallback).
+- Holds limits: max upload size, max rows, max agent steps.
+- Provides safe public config for the UI.
+- Creates required folders on startup.
+
+core/llm.py
+- Factory that returns the correct chat model.
+- SenseNova uses ChatOpenAI with a custom base URL.
+- Gemini uses ChatGoogleGenerativeAI.
+- Raises a clear error if no credentials are configured.
+
+core/observability.py
+- Initializes Langfuse once.
+- Creates a trace/span per analysis.
+- Adds scores: data_quality, insight_groundedness, latency_seconds,
+  tool_calls, chart_count.
+- Every function is a no-op if Langfuse is not configured, so tracing can never
+  break an analysis.
+
+core/logger.py
+- Simple logging setup.
+
+--------------------------------------------------------------------------------
+8.6 services/ - Orchestration
+--------------------------------------------------------------------------------
+
+services/data_analyst.py
+- Runs the LangGraph workflow.
+- Opens the MCP toolkit for the session.
+- Attaches Langfuse callbacks.
+- Supports normal and streaming execution.
+- Builds the final API payload.
+- Records timings and scores.
+- Cleans up temporary files.
+- Provides a synchronous wrapper for scripts and evals.
+
+--------------------------------------------------------------------------------
+8.7 utils/ - Data science and presentation logic
+--------------------------------------------------------------------------------
+
+utils/data_profiling.py
+- Datetime coercion with name hints and parse-ratio checks.
+- Numeric, categorical, and datetime column detection.
+- ID-like column detection (id, number, code, key, postal, zip, phone, row).
+- Schema description.
+- Dataset overview.
+- Missing-value analysis with severity.
+- Outlier analysis with IQR and z-score.
+- Quality score:
+  completeness 40%, uniqueness 20%, consistency 20%, validity 20%.
+
+utils/facts.py
+- Builds the fact sheet.
+- Picks the primary metric using query matching, name hints, then magnitude.
+- Picks dimensions using query matching, name hints, cardinality, and missingness.
+- Computes numeric summaries, category summaries, group breakdowns, time trend,
+  statistics, and column metadata.
+- Produces a compact fact sheet for prompts.
+- Produces deterministic insights when the LLM is unavailable.
+
+utils/insights.py
+- Pydantic models for insights.
+- JSON extraction that tolerates markdown fences and surrounding prose.
+- Number extraction with K/M/B/T abbreviations.
+- Grounding logic:
+  - exact matches
+  - 1% tolerance
+  - derived differences
+  - years and small counts
+- Marks unsupported numbers.
+- Converts insights to markdown.
+
+utils/statistical_analysis.py
+- Shapiro-Wilk normality.
+- Pearson correlations.
+- Chi-square association tests.
+- Monthly trend aggregation.
+- Linear regression for slope, R-squared, and p-value.
+- Defensive guards for small or constant data.
+
+utils/charts.py
+- Validated colorblind-safe palette.
+- Light and dark themes.
+- 7 chart builders.
+- Custom chart builder for the agent's create_chart tool.
+- Chart JSON serialization.
+- HTML rendering for the report.
+
+utils/report.py
+- Generates a complete, self-contained HTML report.
+- Escapes all user data to prevent HTML injection.
+- Includes KPI cards, quality meters, insight cards, charts, statistics,
+  agent answer, and tool trace.
+- Writes both a report-id file and a legacy filename.
+
+utils/query_enrichment.py
+- Expands the user question into a structured analysis framework
+  (descriptive, diagnostic, predictive, prescriptive).
+
+--------------------------------------------------------------------------------
+8.8 evals/ - Evaluation harness
+--------------------------------------------------------------------------------
+
+evals/cases.json
+7 golden cases based on the sample sales dataset:
+1. total_revenue
+2. top_product_line
+3. top_country
+4. average_order_value
+5. deal_size_mix
+6. sales_trend
+7. data_quality
+
+Each case has:
+- query
+- expected numbers with tolerance
+- expected keywords
+- rubric for the LLM judge
+
+evals/metrics.py
+Four deterministic metrics:
+1. Number match (40% weight): expected numbers appear within tolerance.
+2. Keyword recall (20% weight): required terms are present.
+3. Structure (20% weight): insights contain title, what, why, impact, action.
+4. Groundedness (20% weight): insights pass the fact-sheet number check.
+
+Overall score = 40/20/20/20 weighted average.
+A case passes if overall >= 0.70.
+
+evals/judge.py
+Optional LLM-as-judge that scores accuracy, grounding, and actionability from
+1 to 5 and returns JSON.
+
+evals/runner.py
+- Runs cases sequentially with a 300-second timeout per case.
+- Scores each case.
+- Aggregates results.
+- Writes JSON and Markdown result files.
+- Provides an in-memory job manager for the API.
+- Lists jobs and returns the latest result.
+
+evals/run_evals.py
+CLI entry point:
+  python -m evals.run_evals --limit 3
+  python -m evals.run_evals --judge
+
+--------------------------------------------------------------------------------
+8.9 static/ - Web UI
+--------------------------------------------------------------------------------
+
+static/index.html
+- Single-page app shell.
+- Drag-and-drop upload.
+- Question box with example questions.
+- Progress stepper and live log.
+- Tabs: Insights, Charts, Data quality, Agent trace.
+- Evals panel.
+- Light/dark theme toggle.
+
+static/app.js
+- Calls the streaming endpoint.
+- Parses SSE events manually with fetch + ReadableStream.
+- Updates the progress stepper and live log.
+- Renders KPI cards, insight cards, quality meters, charts, and tool trace.
+- Renders Plotly charts with the correct theme.
+- Falls back to the non-streaming endpoint if streaming fails.
+- Loads and renders evaluation results.
+- Stores the theme in localStorage.
+
+static/styles.css
+- Responsive layout.
+- Light and dark themes.
+- Cards, meters, badges, tabs, stepper, and chart grid.
+
+--------------------------------------------------------------------------------
+8.10 streamlit_app.py - Optional client
+--------------------------------------------------------------------------------
+- A second UI built with Streamlit.
+- Talks to the same FastAPI backend.
+- Shows KPI metrics, insight cards, charts, quality details, agent trace,
+  report download, and an evals panel.
+- Useful for quick demos and internal testing.
+
+--------------------------------------------------------------------------------
+8.11 tests/ - Unit tests
+--------------------------------------------------------------------------------
+22 tests covering:
+- Datetime parsing.
+- Quality score bounds.
+- Dataset overview counts.
+- Fact sheet metric and dimension selection.
+- Chart generation for both themes.
+- run_pandas blocking imports and dunder access.
+- run_pandas computing correct values.
+- SQL blocking writes and allowing SELECT.
+- Group summary correctness.
+- Chart registration.
+- Insight JSON parsing with fences.
+- Rejecting non-JSON.
+- Grounding accepting abbreviated and derived numbers.
+- Grounding flagging hallucinated numbers.
+- Number extraction with magnitudes.
+- Number matching with tolerance.
+- Keyword recall.
+- Structure and groundedness scoring.
+- Case scoring and aggregation.
+
+--------------------------------------------------------------------------------
+8.12 scripts/ui_test.py - Headless UI smoke test
+--------------------------------------------------------------------------------
+- Uses Playwright with the locally installed Chrome.
+- Uploads the sample CSV.
+- Runs an analysis.
+- Waits for results.
+- Checks chart cards and trace rows.
+- Takes screenshots of every tab and dark mode.
+- Fails if the browser reports console errors.
+
+
+================================================================================
+9. THE MOST IMPORTANT ENGINEERING IDEA: GROUNDING
+================================================================================
+
+This is the feature to highlight in interviews.
+
+Problem:
+LLMs hallucinate numbers. In data analysis, a wrong number is worse than no
+answer.
+
+Solution:
+1. Compute the fact sheet from the real data first.
+2. Give the LLM only that evidence.
+3. Ask for structured JSON.
+4. Extract every number from the generated text.
+5. Compare each number with the fact sheet and tool results.
+6. Mark unsupported numbers.
+7. Show "verified" or "review numbers" in the UI and report.
+
+Why it is clever:
+- It does not trust the model.
+- It does not need a second model to check the first one.
+- It is deterministic and cheap.
+- It handles real-world formatting: $3.92M, 39.1%, 5,822,766.50, and derived
+  differences like "a 4.85 point gap".
+- It gives the user a clear signal about what to trust.
+
+This is a practical example of "LLM + deterministic guardrails", which is a
+valuable pattern in production AI systems.
+
+
+================================================================================
+10. RELIABILITY AND FALLBACK DESIGN
+================================================================================
+
+The project is designed to keep working when parts fail:
+
+1. No LLM key
+   - The app starts.
+   - The config endpoint reports provider "none".
+   - Analysis returns a clear error instead of crashing.
+
+2. LLM returns invalid JSON
+   - Retry with a smaller prompt.
+   - If it still fails, compute deterministic insights from the fact sheet.
+
+3. LLM cannot call tools
+   - Run a deterministic evidence-gathering pass with profile, group summary,
+     time series, and correlation tools.
+
+4. MCP server unavailable
+   - The analysis continues with built-in tools only.
+   - The UI shows MCP as disconnected.
+
+5. Langfuse not configured
+   - Tracing becomes a no-op.
+   - The analysis is unaffected.
+
+6. Streaming fails
+   - The frontend automatically retries with the non-streaming endpoint.
+
+7. CSV encoding problems
+   - Try UTF-8, UTF-8-SIG, Latin-1, CP1252, and ISO-8859-1.
+
+8. Bad or empty data
+   - Guard against empty dataframes, constant columns, small samples, and
+     non-numeric values.
+
+9. Chart serialization compatibility
+   - Plotly 6+ encodes numpy arrays as base64 typed-array specs.
+   - Older Plotly versions reject that format.
+   - The backend decodes them back to plain JSON arrays so any client can
+     rebuild the figure.
+
+This "graceful degradation" is a strong resume talking point because it shows
+you think about failure modes, not just the happy path.
+
+
+================================================================================
+11. SECURITY MEASURES
+================================================================================
+
+1. run_pandas sandbox
+   - Parses code with ast.
+   - Blocks imports, dunder attributes, file-writing methods, while loops,
+     function/class definitions, and dangerous builtins.
+   - Runs with a restricted builtin set.
+   - Note: this is a restricted executor, not an OS-level sandbox. The README
+     says so honestly.
+
+2. SQL safety
+   - Only SELECT / WITH statements.
+   - Single statement only.
+   - Blocks INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, ATTACH, COPY, PRAGMA,
+     file-reading functions, and HTTP extensions.
+
+3. Upload safety
+   - File size limit (default 25 MB).
+   - Row limit (default 200,000).
+   - Empty file and empty dataframe checks.
+
+4. Path safety
+   - Report ids and dataset ids are validated with regex.
+   - Prevents path traversal.
+
+5. Output safety
+   - All user data is HTML-escaped in the report.
+   - The frontend escapes text before inserting it into the DOM.
+
+6. Secret safety
+   - The public config endpoint never exposes API keys.
+   - Secrets live in .env, which is gitignored.
+
+
+================================================================================
+12. OBSERVABILITY (LANGFUSE)
+================================================================================
+
+Each analysis creates a trace with:
+- The workflow span.
+- Every LLM generation (through the LangChain callback handler).
+- Input: question and dataset metadata.
+- Output: headline, execution time, tool calls.
+- Scores:
+  - data_quality
+  - insight_groundedness
+  - latency_seconds
+  - tool_calls
+  - chart_count
+
+The UI shows a link to the trace when available.
+If Langfuse is not configured, everything still works.
+
+Why this matters:
+It shows you can operate an AI system, not just build a demo. You can measure
+quality, latency, and cost per run.
+
+
+================================================================================
+13. EVALUATION RESULTS (ACTUAL NUMBERS FROM THE PROJECT)
+================================================================================
+
+The repository contains three evaluation runs.
+
+Latest run (3 cases):
+- Cases: 3
+- Passed: 3/3
+- Mean overall: 1.00
+- Mean number match: 1.00
+- Mean keyword recall: 1.00
+- Mean structure: 1.00
+- Mean groundedness: 1.00
+- Mean latency: 40.9 seconds
+- LLM judge overall: 4.0 / 5
+
+Earlier runs:
+- 1 case: overall 1.00, latency 56.1s
+- 1 case: overall 1.00, latency 34.5s
+
+These numbers are from the included golden cases on the sample sales dataset.
+Be ready to explain that the sample is small and the score is high because the
+cases are well-defined and the fact sheet is computed from the same data.
+
+
+================================================================================
+14. SAMPLE DATASET
+================================================================================
+
+File: Data/sales_data_sample.csv
+
+- 2,823 rows
+- 25 columns
+- Classic sales dataset with:
+  ORDERNUMBER, QUANTITYORDERED, PRICEEACH, ORDERLINENUMBER, SALES, ORDERDATE,
+  STATUS, QTR_ID, MONTH_ID, YEAR_ID, PRODUCTLINE, MSRP, PRODUCTCODE,
+  CUSTOMERNAME, PHONE, ADDRESSLINE1, ADDRESSLINE2, CITY, STATE, POSTALCODE,
+  COUNTRY, TERRITORY, CONTACTLASTNAME, CONTACTFIRSTNAME, DEALSIZE
+
+Example questions:
+- Which product line generates the most revenue?
+- Which country has the highest sales share?
+- How did sales trend over time?
+- How good is the data quality, and what should we fix first?
+
+Known facts used in the eval cases:
+- Total SALES: about 10,032,628.85
+- Top product line: Classic Cars, about 3,919,615.66 (about 39.07%)
+- Top country: USA, about 3,627,982.83 (about 36.16%)
+- Average sales per order line: about 3,553.89
+- Deal size counts: Medium 1,384, Small 1,282, Large 157
+- Missing cells: 5,157
+- Quality score: about 97.08
+
+
+================================================================================
+15. PROJECT SIZE
+================================================================================
+
+- About 49 Python files.
+- About 6,000+ lines of Python, JavaScript, CSS, and HTML (excluding generated
+  reports, screenshots, and virtual environment).
+- 6 LangGraph nodes.
+- 10 built-in tools.
+- 7 MCP tools exposed to the model (plus load_dataset used internally).
+- 15 API endpoints.
+- 7 chart types.
+- 7 golden evaluation cases.
+- 22 unit tests.
+- 3 evaluation result runs included.
+
+
+================================================================================
+16. RESUME BULLET POINTS (READY TO USE)
+================================================================================
+
+Pick 3-5 bullets depending on the job.
+
+Short version:
+- Built an AI data analyst using LangGraph, FastAPI, pandas, DuckDB, and
+  Plotly that converts CSV files and natural-language questions into grounded
+  insights, interactive charts, and downloadable HTML reports.
+
+Impact-focused version:
+- Designed a fact-sheet grounding layer that verifies every number in LLM
+  output against computed dataset statistics, flagging unsupported figures
+  instead of presenting them as facts.
+- Achieved 1.00 overall score on 3 golden evaluation cases (number match,
+  keyword recall, structure, groundedness) with an LLM-judge score of 4.0/5.
+- Reduced hallucination risk by combining structured JSON output, Pydantic
+  validation, deterministic fallbacks, and number-level grounding.
+
+Engineering-focused version:
+- Implemented a 6-node LangGraph workflow with a bounded ReAct tool-calling
+  loop, 10 built-in analysis tools, and 7 MCP tools exposed over stdio.
+- Built a sandboxed pandas executor with AST validation and a read-only DuckDB
+  SQL tool, blocking imports, dunder access, file writes, and destructive SQL.
+- Added Langfuse tracing with per-run scores for data quality, groundedness,
+  latency, tool calls, and chart count.
+- Created an evaluation harness with 7 golden cases, 4 deterministic metrics,
+  an optional LLM judge, and JSON/Markdown result reports.
+- Built a FastAPI backend with 15 endpoints, SSE progress streaming, and a
+  vanilla JavaScript single-page UI with light/dark themes.
+
+Full-stack version:
+- Developed an end-to-end AI analytics product: FastAPI backend, LangGraph
+  agent, MCP tool server, Plotly visualization layer, self-contained HTML
+  reporting, Streamlit client, and Playwright UI smoke tests.
+- Hardened the system with encoding fallbacks, deterministic insight fallbacks,
+  non-streaming retry, graceful MCP/Langfuse degradation, and 22 unit tests.
+
+One-line resume entry:
+"Data Analyst AI Agent - LangGraph + FastAPI + pandas/DuckDB + Plotly app that
+turns a CSV and a business question into grounded insights, charts, and an
+auditable HTML report."
+
+
+================================================================================
+17. SKILLS / KEYWORDS TO PUT ON YOUR RESUME
+================================================================================
+
+AI / LLM:
+- LangGraph
+- LangChain
+- ReAct tool-calling agents
+- Prompt engineering
+- Structured JSON output
+- LLM grounding / hallucination mitigation
+- LLM-as-judge evaluation
+- Model Context Protocol (MCP)
+
+Backend:
+- Python
+- FastAPI
+- REST APIs
+- Server-Sent Events (SSE)
+- Pydantic
+- Async programming
+- Uvicorn
+
+Data:
+- pandas
+- NumPy
+- SciPy
+- DuckDB
+- Statistical testing
+- Data profiling
+- Data quality scoring
+- Time-series analysis
+
+Visualization / Frontend:
+- Plotly
+- HTML/CSS/JavaScript
+- Streamlit
+- Responsive UI
+- Light/dark theming
+
+Observability / Quality:
+- Langfuse
+- Tracing and scoring
+- Evaluation harness
+- pytest
+- Playwright
+
+Engineering:
+- Modular architecture
+- Graceful degradation
+- Sandboxing
+- Security-minded input validation
+- Documentation
+
+
+================================================================================
+18. INTERVIEW QUESTIONS AND SIMPLE ANSWERS
+================================================================================
+
+Q: What does the project do?
+A: It is an AI data analyst. You upload a CSV and ask a business question. The
+agent profiles the data, runs pandas/SQL/statistical tools, generates insights,
+builds charts, and creates an HTML report. Every number is checked against a
+computed fact sheet.
+
+Q: Why did you use LangGraph instead of a single prompt?
+A: Because analysis has clear stages: profile, explore, query, synthesize,
+visualize, report. LangGraph makes those stages explicit, keeps state typed, and
+lets me stream progress. It is also easier to test and extend.
+
+Q: How do you stop the LLM from making up numbers?
+A: I compute a fact sheet before generation. The LLM only sees that evidence.
+After generation, I extract every number from the text and compare it with the
+fact sheet and tool results. Unsupported numbers are flagged as "review
+numbers". If the LLM fails entirely, I compute insights deterministically.
+
+Q: What is MCP and why did you use it?
+A: MCP is the Model Context Protocol, an open standard for exposing tools to AI
+applications. I built a local MCP server that exposes dataset tools over stdio.
+The agent discovers them automatically. It shows the tool layer is pluggable,
+not hard-coded.
+
+Q: How do you keep the pandas execution safe?
+A: The code is parsed with Python's ast module. I block imports, dunder access,
+file-writing methods, while loops, function/class definitions, and dangerous
+builtins. It runs with a restricted builtin set. I am honest that this is a
+restricted executor, not a full OS sandbox.
+
+Q: How do you evaluate the agent?
+A: I have 7 golden cases with expected numbers, keywords, and rubrics. I score
+number match, keyword recall, insight structure, and groundedness, weighted
+40/20/20/20. There is also an optional LLM judge. Results are saved as JSON and
+Markdown and shown in the UI.
+
+Q: What happens if the LLM is down?
+A: The system falls back to deterministic insights computed from the fact sheet.
+The tool agent also has a deterministic evidence-gathering fallback. The app
+still returns a useful result.
+
+Q: What was the hardest bug?
+A: Plotly 6+ serializes numpy arrays as base64 typed-array specs. The backend
+returned that format, but older Plotly clients rejected it when rebuilding the
+figure. I added a decoder that expands those specs back into plain JSON arrays,
+so the API works with any Plotly version.
+
+Q: What would you improve next?
+A: Add OS-level sandboxing for code execution, support more file formats
+(Excel, Parquet, JSON), add authentication and per-user quotas, cache repeated
+queries, add more golden cases, and support multi-turn follow-up questions.
+
+Q: What did you learn?
+A: How to combine LLMs with deterministic guardrails, how to design a
+multi-stage agent workflow, how to evaluate AI output, and how to make an AI
+system degrade gracefully instead of failing.
+
+
+================================================================================
+19. LIMITATIONS (BE HONEST IN INTERVIEWS)
+================================================================================
+
+1. The pandas executor is restricted but not a hardened OS sandbox.
+2. The evaluation set is small (7 cases, one dataset).
+3. The default model is a reasoning model, so analysis takes 30-90 seconds.
+4. The app is designed for single-user/local use; there is no authentication.
+5. Charts are generated from heuristics, not from arbitrary user chart specs.
+6. The fact sheet picks one primary metric and a few dimensions; very complex
+   questions may need more.
+7. MCP tools run locally over stdio; there is no remote MCP server.
+8. The sample dataset is small, so performance on very large data is untested
+   beyond the row cap.
+
+Being clear about limitations makes you look more senior, not less.
+
+
+================================================================================
+20. FUTURE IMPROVEMENTS
+================================================================================
+
+1. Add authentication, rate limiting, and per-user workspaces.
+2. Add OS-level sandboxing (container or subprocess isolation) for code.
+3. Support Excel, Parquet, JSON, and database connections.
+4. Add multi-turn conversation and follow-up questions.
+5. Add caching for repeated queries and fact sheets.
+6. Expand the evaluation suite with more datasets and adversarial cases.
+7. Add cost tracking and token usage per run.
+8. Add a chart builder UI so users can request custom charts.
+9. Add export to PDF and PowerPoint.
+10. Add a feedback loop where users mark insights as correct or wrong.
+
+
+================================================================================
+21. HOW TO RUN THE PROJECT
+================================================================================
+
+1. Install dependencies:
+   python -m venv .venv
+   .venv\Scripts\activate        (Windows)
+   pip install -r requirements.txt
+
+2. Configure:
+   copy .env.example .env
+   Add SENSENOVA_API_KEY (or GOOGLE_API_KEY).
+
+3. Run:
+   python app.py
+
+4. Open:
+   UI:    http://localhost:8000
+   Docs:  http://localhost:8000/docs
+   Health:http://localhost:8000/health
+
+5. Optional Streamlit client:
+   streamlit run streamlit_app.py
+
+6. Run tests:
+   pytest -q
+
+7. Run evaluations:
+   python -m evals.run_evals --limit 3
+   python -m evals.run_evals --judge
+
+8. Run the UI smoke test (requires Playwright + Chrome):
+   python scripts/ui_test.py
+
+
+================================================================================
+22. PROJECT STRUCTURE (SIMPLE MAP)
+================================================================================
+
+app.py / server.py          -> start the FastAPI server
+app/                        -> API routes, schemas, app setup
+agents/                     -> LangGraph state, nodes, workflow
+tools/                      -> built-in tools, registry, MCP client
+mcp_servers/data_server.py  -> local MCP data server
+core/                       -> config, LLM factory, observability, logging
+services/data_analyst.py    -> orchestration (MCP + tracing + streaming)
+utils/                      -> profiling, facts, charts, insights, report
+evals/                      -> golden cases, metrics, judge, runner, CLI
+static/                     -> single-page web UI
+streamlit_app.py            -> optional Streamlit client
+Data/                       -> sample dataset
+tests/                      -> unit tests
+scripts/ui_test.py          -> Playwright smoke test
+reports/                    -> generated HTML reports
+uploads/                    -> uploaded datasets
+ui_screens/                 -> screenshots from the UI smoke test
+
+
+================================================================================
+23. FINAL SUMMARY FOR YOUR RESUME
+================================================================================
+
+This project demonstrates that you can:
+
+- Design and build a complete AI application, not just a prompt.
+- Use an agent framework (LangGraph) correctly.
+- Give an LLM real tools and keep it bounded.
+- Combine LLMs with deterministic data science.
+- Prevent hallucinations with a grounding layer.
+- Build a clean FastAPI backend and a usable frontend.
+- Add observability and evaluation to an AI system.
+- Think about security, failure modes, and graceful degradation.
+- Write tests and documentation.
+
+The strongest story to tell:
+"I built an AI data analyst where the model never gets to invent numbers. The
+system computes the facts first, gives the model only those facts, and then
+verifies every number in the answer. That is the difference between a demo and
+something a business could actually trust."
+
+================================================================================
+END OF FILE
+================================================================================

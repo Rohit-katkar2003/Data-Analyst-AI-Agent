@@ -1,28 +1,46 @@
+"""Run one analysis from the command line (no web server needed)."""
+from __future__ import annotations
+
 import pandas as pd
+
 from services.data_analyst import DataAnalystService
 
-def main():
-    # Load your data
-    df = pd.read_csv("Data/sales_data_sample.csv", encoding='latin-1')
-    
-    # Your business question
-    query = "Why did sales drop in Q3? What are the root causes and what actions should we take?"
-    
-    # Initialize service and run analysis
+
+def main() -> None:
+    dataset_path = "Data/sales_data_sample.csv"
+    df = pd.read_csv(dataset_path, encoding="latin-1")
+    query = "Which product line generates the most revenue, and why?"
+
     analyst = DataAnalystService()
-    result = analyst.run_analysis(df, query)
-    
-    if result["success"]:
-        print("\n" + "="*80)
-        print("📊 KEY INSIGHTS")
-        print("="*80)
-        print(result["result"]["insights"])
-        print("\n" + "="*80)
-        print(result["result"]["final_report"])
-        print(f"\n🎉 Analysis completed in {result['execution_time']:.2f} seconds!")
-        print("Open 'enhanced_analyst_report.html' in your browser to view the full report!")
-    else:
-        print(f"❌ Analysis failed: {result['error']}")
+    outcome = analyst.run_analysis(df, query, dataset_path=dataset_path)
+
+    if not outcome.get("success"):
+        print(f"Analysis failed: {outcome.get('error')}")
+        return
+
+    result = outcome["result"]
+    insights = result.get("insights") or {}
+
+    print("\n" + "=" * 78)
+    print(insights.get("headline") or "Analysis complete")
+    print("=" * 78)
+    for index, item in enumerate(insights.get("insights") or [], 1):
+        print(f"\n{index}. {item.get('title')}")
+        print(f"   What:   {item.get('what')}")
+        print(f"   Why:    {item.get('why')}")
+        print(f"   Impact: {item.get('impact')}")
+        print(f"   Action: {item.get('action')}")
+        print(f"   Verified: {item.get('grounded')}  Confidence: {item.get('confidence')}")
+
+    print("\n" + "-" * 78)
+    print(f"Rows: {result.get('total_rows'):,} | Columns: {result.get('total_columns')}")
+    print(f"Quality: {result.get('data_quality_score', 0) * 100:.1f}/100")
+    print(f"Tool calls: {result.get('tool_call_count')} | Charts: {result.get('chart_count')}")
+    print(f"Execution: {outcome.get('execution_time', 0):.1f}s")
+    print(f"Report: {result.get('report_path')}")
+    if result.get("trace_url"):
+        print(f"Trace:  {result['trace_url']}")
+
 
 if __name__ == "__main__":
     main()

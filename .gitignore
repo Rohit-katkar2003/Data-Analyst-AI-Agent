@@ -1,1 +1,22 @@
 .env
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# generated artefacts
+uploads/
+reports/
+evals/results/
+enhanced_analyst_report.html
+ui_screens/
+ui_check.png
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

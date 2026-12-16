@@ -1,44 +1,51 @@
-# agents/nodes/eda_engine.py
-from typing import Dict, Any
-import pandas as pd
-import numpy as np
-from scipy import stats  # ← Add this import
-from agents.state import AnalystState
-from utils.statistical_analysis import perform_statistical_tests, analyze_trends
+from __future__ import annotations
 
-def eda_engine_node(state: AnalystState) -> AnalystState:
-    """Deep exploratory data analysis"""
+import time
+
+import numpy as np
+import pandas as pd
+
+from agents.state import AnalystState
+from utils.data_profiling import categorical_columns, numeric_columns
+from utils.statistical_analysis import analyze_trends, perform_statistical_tests
+
+
+def eda_engine_node(state: AnalystState) -> dict:
+    """Deep exploratory analysis: distributions, categories, tests, trends."""
+    started = time.perf_counter()
     df = state["df"]
-    numeric_cols = df.select_dtypes(include=[np.number]).columns
-    cat_cols = df.select_dtypes(include=['object', 'category']).columns
-    
-    summary = []
-    summary.append("### 📊 Comprehensive Statistical Summary")
-    
-    if not numeric_cols.empty:
-        desc = df[numeric_cols].describe()
-        summary.append("\n" + str(desc))
-        
-        # Add percentiles
-        summary.append("\n### Additional Percentiles")
-        percentiles = df[numeric_cols].quantile([0.05, 0.25, 0.5, 0.75, 0.95])
-        summary.append(str(percentiles))
-    
-    if not cat_cols.empty:
-        summary.append("\n### 📑 Categorical Analysis")
-        for col in cat_cols[:3]:
-            vc = df[col].value_counts()
-            summary.append(f"\n{col} (Top 5):\n{vc.head()}")
-            summary.append(f"Unique values: {df[col].nunique()}, Mode: {df[col].mode()[0]}")
-    
-    # Statistical tests
-    state["statistical_tests"] = perform_statistical_tests(df, state["user_query"])
-    
-    # Trend analysis
-    state["trend_analysis"] = analyze_trends(df)
-    
-    summary.append("\n" + state["statistical_tests"])
-    summary.append("\n" + state["trend_analysis"])
-    
-    state["eda_summary"] = "\n".join(summary)
-    return state
+    numeric = numeric_columns(df)
+    categorical = categorical_columns(df)
+
+    summary: list[str] = ["### Statistical summary"]
+    if numeric:
+        desc = df[numeric].describe().T
+        summary.append(desc.to_string())
+        percentiles = df[numeric].quantile([0.05, 0.25, 0.5, 0.75, 0.95]).T
+        summary.append("\n### Percentiles (5/25/50/75/95)")
+        summary.append(percentiles.to_string())
+
+    if categorical:
+        summary.append("\n### Categorical overview")
+        for col in categorical[:5]:
+            counts = df[col].value_counts(dropna=True)
+            if counts.empty:
+                continue
+            top = ", ".join(f"{idx} ({val:,})" for idx, val in counts.head(5).items())
+            summary.append(f"- {col}: {df[col].nunique(dropna=True)} unique | top: {top}")
+
+    statistical_tests = perform_statistical_tests(df, state.get("user_query", ""))
+    primary_metric = (state.get("facts") or {}).get("primary_metric")
+    trend_analysis = analyze_trends(df, primary_metric)
+    summary.append("\n" + statistical_tests)
+    summary.append("\n" + trend_analysis)
+
+    timings = dict(state.get("timings") or {})
+    timings["eda_engine"] = round(time.perf_counter() - started, 3)
+
+    return {
+        "eda_summary": "\n".join(summary),
+        "statistical_tests": statistical_tests,
+        "trend_analysis": trend_analysis,
+        "timings": timings,
+    }

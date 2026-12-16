@@ -1,0 +1,131 @@
+[
+  {
+    "id": "total_revenue",
+    "query": "What is the total sales revenue in this dataset?",
+    "expected_numbers": [
+      {
+        "value": 10032628.85,
+        "tolerance": 0.01
+      }
+    ],
+    "expected_keywords": [
+      "total",
+      "sales"
+    ],
+    "rubric": "States the total SALES figure (about 10.03 million) and makes clear it is the sum across all order lines."
+  },
+  {
+    "id": "top_product_line",
+    "query": "Which product line generates the most revenue?",
+    "expected_numbers": [
+      {
+        "value": 3919615.66,
+        "tolerance": 0.01
+      },
+      {
+        "value": 39.07,
+        "tolerance": 0.05
+      }
+    ],
+    "expected_keywords": [
+      "Classic Cars",
+      "product line"
+    ],
+    "rubric": "Names Classic Cars as the top product line, gives its revenue and/or share, and compares it with the next line."
+  },
+  {
+    "id": "top_country",
+    "query": "Which country has the highest total sales, and what share does it represent?",
+    "expected_numbers": [
+      {
+        "value": 3627982.83,
+        "tolerance": 0.01
+      },
+      {
+        "value": 36.16,
+        "tolerance": 0.05
+      }
+    ],
+    "expected_keywords": [
+      "USA",
+      "country"
+    ],
+    "rubric": "Names the USA as the top country and reports its revenue and share of total sales."
+  },
+  {
+    "id": "average_order_value",
+    "query": "What is the average sales value per order line?",
+    "expected_numbers": [
+      {
+        "value": 3553.89,
+        "tolerance": 0.01
+      }
+    ],
+    "expected_keywords": [
+      "average",
+      "sales"
+    ],
+    "rubric": "Reports the mean SALES value per order line (about 3,554) and distinguishes it from the median if mentioned."
+  },
+  {
+    "id": "deal_size_mix",
+    "query": "How are orders distributed across deal sizes?",
+    "expected_numbers": [
+      {
+        "value": 1384,
+        "tolerance": 0.01
+      },
+      {
+        "value": 1282,
+        "tolerance": 0.01
+      },
+      {
+        "value": 157,
+        "tolerance": 0.01
+      }
+    ],
+    "expected_keywords": [
+      "Medium",
+      "Small",
+      "Large",
+      "deal size"
+    ],
+    "rubric": "Reports the counts for Medium, Small and Large deals and identifies Medium as the most common."
+  },
+  {
+    "id": "sales_trend",
+    "query": "How did sales trend over time?",
+    "expected_numbers": [
+      {
+        "value": 252.87,
+        "tolerance": 0.05
+      }
+    ],
+    "expected_keywords": [
+      "2003",
+      "2005",
+      "trend"
+    ],
+    "rubric": "Describes the monthly sales trend from 2003 to 2005, including the direction and the approximate change."
+  },
+  {
+    "id": "data_quality",
+    "query": "How good is the data quality, and what should we fix first?",
+    "expected_numbers": [
+      {
+        "value": 5157,
+        "tolerance": 0.01
+      },
+      {
+        "value": 97.08,
+        "tolerance": 0.02
+      }
+    ],
+    "expected_keywords": [
+      "missing",
+      "completeness",
+      "quality"
+    ],
+    "rubric": "Reports the quality score and missing-cell count, and recommends fixing the weakest quality dimension first."
+  }
+]

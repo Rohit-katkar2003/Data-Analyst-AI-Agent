@@ -1,173 +1,330 @@
-# Enhanced AI Data Analyst Agent 🤖📊
+# Data Analyst AI Agent
 
-An intelligent, automated data analysis system that transforms your CSV files and natural language questions into comprehensive insights, visualizations, and actionable recommendations.
+An AI data analyst that turns a CSV and a plain-English question into **grounded
+insights, interactive charts, a downloadable report, and a full evidence trail**.
 
-## ✨ Features
+The agent is built with **LangGraph**, uses **pandas / DuckDB / statistical tools**
+plus a local **MCP data server**, is traced with **Langfuse**, and is measured by
+an **evaluation harness**. The default model provider is **SenseNova**
+(OpenAI-compatible); Google Gemini remains available as a fallback.
 
-- **Natural Language Queries**: Ask questions in plain English like "Why did sales drop in Q3?"
-- **Automated Data Profiling**: Comprehensive schema detection, missing value analysis, and outlier detection
-- **Advanced Statistical Analysis**: Normality tests, correlation analysis, chi-square tests, and trend detection
-- **AI-Powered Insights**: LLM-generated business insights with root cause analysis
-- **Publication-Quality Visualizations**: 6+ types of advanced charts and graphs
-- **Interactive HTML Reports**: Beautiful, downloadable reports with all findings
-- **RESTful API**: FastAPI backend for easy integration
-- **Streamlit Frontend**: User-friendly web interface (optional)
+---
 
-## 🚀 Quick Start
+## What's new in v2
 
-### Installation
+| Area | What changed |
+|---|---|
+| **LLM** | SenseNova (`sensenova-6.8-flash-lite`) is the default via an OpenAI-compatible endpoint. Gemini is optional. |
+| **Agent** | A real tool-calling ReAct loop (bounded) replaces the fixed "generate code" step. |
+| **Tools** | Sandboxed pandas execution, read-only DuckDB SQL, group summaries, correlations, time series, statistical tests, and chart creation. |
+| **MCP** | A local MCP server (`mcp_servers/data_server.py`) exposes dataset tools over stdio; the agent loads them automatically. |
+| **Observability** | Langfuse tracing for the workflow and every LLM call, with quality/latency/tool scores. Graceful no-op when unconfigured. |
+| **Evals** | Golden cases, deterministic metrics (number match, keyword recall, structure, grounding), optional LLM judge, CLI + API + UI. |
+| **Insights** | Structured JSON insights (`what / why / impact / action / confidence / evidence`) validated with Pydantic and **grounded against a computed fact sheet**. Unsupported numbers are flagged. |
+| **Visuals** | Plotly charts built from the data with a validated, colorblind-safe palette, light/dark variants, and a one-line "what to notice" caption per chart. |
+| **UI** | A polished single-page app served by FastAPI: drag-and-drop upload, live SSE progress, KPI cards, insight cards, interactive charts, quality meters, agent trace, and an evals panel. |
+| **Reliability** | Encoding fallback (UTF-8 / Latin-1), ID-column heuristics, monthly trend aggregation, deterministic insight fallback, and a non-streaming API fallback. |
 
-1. **Clone the repository:**
+---
+
+## Architecture
+
+```
+CSV upload
+   │
+   ▼
+FastAPI  ──►  LangGraph workflow
+   │              │
+   │              ├─ data_understanding   profile + fact sheet
+   │              ├─ eda_engine           tests + trends
+   │              ├─ analysis_agent       LLM ⇄ tools (built-in + MCP)
+   │              ├─ generate_insights    structured JSON + grounding
+   │              ├─ visualization        Plotly charts
+   │              └─ report               HTML report
+   │
+   ├─ Langfuse tracing (optional)
+   ├─ SSE progress stream
+   └─ Evals harness (golden cases + metrics + optional judge)
+```
+
+### The fact-sheet guardrail
+
+Before the LLM writes anything, the pipeline computes a fact sheet: dataset
+shape, quality breakdown, numeric summaries, category shares, group breakdowns,
+time-series trend, and correlations. The LLM receives that sheet plus the tool
+results. After generation, every number in the prose is checked against the
+sheet; insights that cite an unsupported figure are marked **review numbers**
+instead of being presented as verified.
+
+---
+
+## Quick start
+
+### 1. Install
+
 ```bash
 git clone https://github.com/Rohit-katkar2003/Data-Analyst-AI-Agent.git
 cd Data-Analyst-AI-Agent
-```
 
-2. **Install dependencies:**
-```bash
+# with uv (recommended)
+uv venv .venv --python 3.13
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+uv pip install -r requirements.txt
+
+# or with pip
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-3. **Set up your Google API key:**
+### 2. Configure
+
 ```bash
-# Create .env file
-echo "GOOGLE_API_KEY=put_your_api_key" > .env
+cp .env.example .env
 ```
 
-4. **Run the FastAPI backend:**
+Edit `.env`:
+
+```dotenv
+LLM_PROVIDER=sensenova
+SENSENOVA_API_KEY=your_key
+SENSENOVA_MODEL=sensenova-6.8-flash-lite
+SENSENOVA_BASE_URL=https://token.sensenova.ai/v1
+```
+
+The legacy lowercase names (`sensnova_api_key`, `sensnova_model`,
+`sensnova_base_url`) are also accepted.
+
+### 3. Run
+
 ```bash
 python app.py
 ```
 
-The API will be available at `http://localhost:8000`
+- UI: <http://localhost:8000>
+- API docs: <http://localhost:8000/docs>
+- Health: <http://localhost:8000/health>
 
-### Using the API
+### 4. Try it
 
-**Analyze data:**
+Upload `Data/sales_data_sample.csv` and ask:
+
+- *Which product line generates the most revenue?*
+- *Which country has the highest sales share?*
+- *How did sales trend over time?*
+- *How good is the data quality, and what should we fix first?*
+
+---
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_PROVIDER` | `sensenova` | `sensenova` or `google` |
+| `SENSENOVA_API_KEY` | — | SenseNova key (also `sensnova_api_key`) |
+| `SENSENOVA_MODEL` | `sensenova-6.8-flash-lite` | Model id |
+| `SENSENOVA_BASE_URL` | `https://token.sensenova.ai/v1` | OpenAI-compatible base URL |
+| `GOOGLE_API_KEY` | — | Optional Gemini fallback |
+| `LANGFUSE_ENABLED` | `true` | Enable tracing when keys are present |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | — | Langfuse credentials |
+| `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Langfuse host (or self-hosted) |
+| `MCP_ENABLED` | `true` | Load MCP tools |
+| `MCP_CONFIG_PATH` | `mcp_config.json` | MCP server config |
+| `MAX_UPLOAD_MB` | `25` | Upload limit |
+| `MAX_ROWS` | `200000` | Row cap |
+| `MAX_AGENT_STEPS` | `6` | Tool-loop budget |
+
+---
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/analyze` | Upload CSV + query, return the full result |
+| `POST` | `/api/v1/analyze/stream` | Same, streamed as SSE stage events |
+| `GET` | `/api/v1/analyze/report/{report_id}` | Download the HTML report |
+| `GET` | `/api/v1/analyze/report` | Latest report (legacy) |
+| `GET` | `/api/v1/datasets/{id}/preview` | Dataset preview + quality |
+| `GET` | `/api/v1/tools` | Built-in tool catalogue |
+| `GET` | `/api/v1/mcp/tools` | Live MCP tool catalogue |
+| `GET` | `/api/v1/observability/status` | Langfuse status |
+| `GET` | `/api/v1/config` | Public config (no secrets) |
+| `GET` | `/api/v1/evals/cases` | Golden cases |
+| `POST` | `/api/v1/evals/run` | Start an evaluation job |
+| `GET` | `/api/v1/evals/runs/{id}` | Job status / results |
+| `GET` | `/api/v1/evals/latest` | Latest evaluation result |
+
+Example:
+
 ```bash
 curl -X POST "http://localhost:8000/api/v1/analyze" \
-  -F "user_query=Analyze this sales data" \
+  -F "user_query=Which product line generates the most revenue?" \
   -F "file=@Data/sales_data_sample.csv"
 ```
 
-**Download report:**
-```bash
-curl -X GET "http://localhost:8000/api/v1/analyze/report" --output report.html format
+---
+
+## Tools
+
+Built-in tools (see `tools/builtin.py`):
+
+| Tool | What it does |
+|---|---|
+| `list_columns` | Column names, dtypes, missing/unique counts |
+| `profile_dataset` | Schema, missingness, outliers, quality score |
+| `sample_rows` | First *n* rows |
+| `run_pandas` | AST-validated pandas code with a restricted builtin set |
+| `sql_query` | Read-only DuckDB SQL over the `df` table |
+| `group_summary` | Group-by aggregation (sum/mean/median/count/min/max) |
+| `correlation_analysis` | Strongest Pearson correlations |
+| `time_series_analysis` | Monthly trend, growth, direction |
+| `statistical_test` | Shapiro-Wilk, Welch t-test, one-way ANOVA |
+| `create_chart` | Bar / line / scatter / histogram / box / heatmap |
+
+MCP tools (see `mcp_servers/data_server.py`): `dataset_profile`,
+`dataset_columns`, `dataset_sample`, `dataset_sql`, `dataset_value_counts`,
+`dataset_group_summary`, `dataset_time_series`.
+
+> **Security note:** `run_pandas` is a *restricted* executor, not a hardened
+> sandbox. It blocks imports, dunder access, file-writing methods, `while`
+> loops and dangerous builtins, but it runs in-process. Do not expose this app
+> to untrusted users without adding OS-level isolation.
+
+---
+
+## MCP
+
+The app spawns the local server over stdio using `mcp_config.json`:
+
+```json
+{
+  "servers": {
+    "data": {
+      "command": "${PYTHON}",
+      "args": ["${PROJECT_ROOT}/mcp_servers/data_server.py"],
+      "transport": "stdio"
+    }
+  }
+}
 ```
 
-### Using with Streamlit (Optional)
+`${PYTHON}` and `${PROJECT_ROOT}` are substituted at runtime. To add another
+MCP server, add an entry to `servers`; its tools are loaded automatically.
 
-1. Install Streamlit:
+Smoke-test the server directly:
+
 ```bash
-pip install streamlit
+python mcp_servers/data_server.py
 ```
 
-2. Run the Streamlit app:
+---
+
+## Observability (Langfuse)
+
+1. Create a project at <https://cloud.langfuse.com> (or self-host).
+2. Put the public/secret keys in `.env`.
+3. Restart the app.
+
+Each analysis creates a trace with the workflow span, every LLM generation, and
+scores for `data_quality`, `insight_groundedness`, `latency_seconds`,
+`tool_calls` and `chart_count`. The UI shows a link to the trace when available.
+Without keys, tracing is a no-op and the app works normally.
+
+---
+
+## Evaluations
+
+```bash
+# quick run (first 3 cases)
+python -m evals.run_evals --limit 3
+
+# full suite with the LLM judge
+python -m evals.run_evals --judge
+```
+
+Metrics:
+
+- **Number match** — expected figures appear in the answer within tolerance.
+- **Keyword recall** — required terms (e.g. `Classic Cars`, `USA`) are present.
+- **Structure** — insights contain `what / why / impact / action`.
+- **Groundedness** — insights pass the fact-sheet number check.
+- **Overall** — weighted 40/20/20/20.
+- **LLM judge** (optional) — accuracy, grounding, actionability (1–5).
+
+Results are written to `evals/results/<run_id>.json` and `.md`, and are also
+available in the UI's **Evals** panel and through the API.
+
+---
+
+## Project structure
+
+```
+├── app.py / server.py          # uvicorn launchers
+├── app/                        # FastAPI app, schemas, endpoints
+├── agents/                     # LangGraph state, nodes, workflow
+├── tools/                      # built-in tools, registry, MCP client
+├── mcp_servers/data_server.py  # local MCP data server
+├── core/                       # config, LLM factory, observability, logging
+├── services/data_analyst.py    # orchestration (MCP + tracing + streaming)
+├── utils/                      # profiling, facts, charts, insights, report
+├── evals/                      # cases, metrics, judge, runner, CLI
+├── static/                     # single-page UI (HTML/CSS/JS)
+├── streamlit_app.py            # optional Streamlit client
+├── Data/                       # sample dataset
+└── requirements.txt
+```
+
+---
+
+## Optional Streamlit client
+
 ```bash
 streamlit run streamlit_app.py
 ```
 
-3. Visit `http://localhost:8501` in your browser
-
-## 📁 Project Structure
-
-```
-enhanced-data-analyst/
-├── app.py                 # Main FastAPI application
-├── .env                   # Environment variables
-├── requirements.txt       # Dependencies
-├── Data/                  # Sample datasets
-│
-├── app/                   # FastAPI application core
-│   ├── main.py           # API entry point
-│   ├── models.py         # Data models
-│   ├── schemas.py        # Pydantic schemas
-│   └── api/v1/           # API endpoints
-│
-├── core/                  # Core configurations
-│   ├── config.py         # Settings and configuration
-│   └── logger.py         # Logging setup
-│
-├── services/              # Business logic services
-│   └── data_analyst.py   # Main analysis service
-│
-├── agents/                # LangGraph workflow agents
-│   ├── state.py          # Workflow state definition
-│   ├── nodes/            # Individual analysis nodes
-│   └── workflow.py       # Main workflow orchestration
-│
-├── utils/                 # Utility functions
-│   ├── data_profiling.py # Schema and quality analysis
-│   ├── statistical_analysis.py # Statistical tests
-│   ├── visualization.py  # Chart generation
-│   ├── query_enrichment.py # Query enhancement
-│   └── html_formatter.py # Report generation
-│
-└── tests/                 # Unit tests
-```
-
-## 🛠️ API Endpoints
-
-### POST `/api/v1/analyze`
-- **Description**: Upload CSV file and get AI analysis
-- **Form Data**:
-  - `user_query`: Your natural language question (required)
-  - `file`: CSV file upload (required)
-- **Response**: JSON with insights, data quality score, and execution time
-
-### GET `/api/v1/analyze/report`
-- **Description**: Download the generated HTML report
-- **Response**: HTML file download
-
-## 📊 Sample Analysis Output
-
-- **Data Quality Score**: Overall assessment (0-100%)
-- **Key Insights**: 3-5 actionable business insights with:
-  - What happened (specific findings with numbers)
-  - Why it happened (root cause analysis)
-  - Business impact (consequences)
-  - Recommended actions (specific steps)
-- **Visualizations**: 
-  - Distribution analysis with KDE
-  - Categorical analysis with percentages
-  - Time series with trend lines
-  - Correlation heatmaps
-  - Box plots for outlier detection
-  - Scatter plot matrices
-
-## 🧪 Testing
-
-Run unit tests:
-```bash
-python example_usage.py
-```
-
-## 📝 Requirements
-
-- **Python**: 3.10
-- **Google API Key**: Required for Gemini AI integration
-- **Dependencies**: Listed in `requirements.txt`
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- Built with [FastAPI](https://fastapi.tiangolo.com/) for the backend
-- Powered by [LangChain](https://www.langchain.com/) and [LangGraph](https://langchain-ai.github.io/langgraph/)
-- AI model: [Google Gemini 2.0 Flash](https://ai.google.dev/gemini-api)
-- Visualization libraries: Matplotlib, Seaborn, Pandas
+It talks to the same FastAPI backend at `http://localhost:8000`.
 
 ---
 
-**Made with Rohit❤️ for data-driven decision making** 🚀
+## Development
 
+```bash
+# unit tests (no LLM calls)
+pytest -q
+
+# evaluation suite
+python -m evals.run_evals --limit 3
+python -m evals.run_evals --judge
+
+# headless UI smoke test (requires playwright + Chrome)
+pip install -r requirements-dev.txt
+python scripts/ui_test.py
+```
+
+The UI smoke test uploads `Data/sales_data_sample.csv`, runs an analysis, and
+writes screenshots for the insights, charts, quality, agent-trace and dark-mode
+views to `ui_screens/`.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `No LLM credentials found` | Set `SENSENOVA_API_KEY` in `.env` and restart. |
+| Insights say "computed deterministically" | The model returned invalid JSON or hit the token limit. Check the `errors` list; the fallback is intentional. |
+| `MCP session failed` | Run `python mcp_servers/data_server.py` to see the server error; check `mcp_config.json`. |
+| Langfuse badge is off | Add `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`; tracing is optional. |
+| CSV shows mojibake in the preview | The backend handles Latin-1; the browser preview may differ. The analysis uses the correct encoding. |
+| Analysis is slow | SenseNova is a reasoning model. Expect 30–90s; the UI streams progress. |
+
+---
+
+## License
+
+MIT.
+
+## Acknowledgements
+
+FastAPI · LangGraph · LangChain · SenseNova · Langfuse · MCP · Plotly · pandas ·
+DuckDB · SciPy

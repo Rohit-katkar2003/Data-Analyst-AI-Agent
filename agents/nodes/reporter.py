@@ -1,23 +1,23 @@
-from typing import Dict, Any
-from datetime import datetime
-from agents.state import AnalystState
-from utils.html_formatter import generate_html_report
+from __future__ import annotations
 
-def report_node(state: AnalystState) -> AnalystState:
-    """Generate beautiful HTML report"""
-    report_data = {
-        "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "query": state["user_query"],
-        "data_quality_score": state["data_quality_score"],
-        "missing_info": state["missing_info"],
-        "outlier_info": state["outlier_info"],
-        "insights": state["insights"],
-        "statistical_tests": state["statistical_tests"],
-        "trend_analysis": state["trend_analysis"]
+import time
+import uuid
+
+from agents.state import AnalystState
+from utils.report import generate_html_report
+
+
+def report_node(state: AnalystState) -> dict:
+    """Render the HTML report and return its path."""
+    started = time.perf_counter()
+    report_id = uuid.uuid4().hex[:12]
+    path = generate_html_report(dict(state), report_id)
+
+    timings = dict(state.get("timings") or {})
+    timings["report"] = round(time.perf_counter() - started, 3)
+
+    return {
+        "final_report": path,
+        "report_id": report_id,
+        "timings": timings,
     }
-    
-    filename = "enhanced_analyst_report.html"
-    report_path = generate_html_report(report_data, state, filename)
-    
-    state["final_report"] = f"✅ Enhanced HTML report saved as {report_path}"
-    return state

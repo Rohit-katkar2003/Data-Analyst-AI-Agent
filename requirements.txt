@@ -1,0 +1,41 @@
+# ---- Web / API ----
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+httpx>=0.27.0
+
+# ---- Data / statistics ----
+pandas>=2.2.0
+numpy>=2.0.0
+scipy>=1.14.0
+duckdb>=1.1.0
+tabulate>=0.9.0
+
+# ---- Visualisation ----
+plotly>=5.24.0
+matplotlib>=3.9.0
+seaborn>=0.13.0
+
+# ---- LLM / agents ----
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-openai>=0.2.0
+langchain-google-genai>=2.0.0
+langgraph>=0.2.0
+
+# ---- Observability ----
+# The code uses the v5 tracing API (start_as_current_observation, create_score).
+langfuse>=5.0.0
+
+# ---- MCP ----
+# langchain-mcp-adapters 0.3.x is not compatible with mcp 2.x.
+mcp>=1.24.0,<2.0.0
+langchain-mcp-adapters>=0.3.0,<0.4.0
+
+# ---- UI / tooling ----
+streamlit>=1.40.0
+requests>=2.32.0
+pytest>=8.3.0

@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "data": {
+      "command": "${PYTHON}",
+      "args": ["${PROJECT_ROOT}/mcp_servers/data_server.py"],
+      "transport": "stdio",
+      "env": {
+        "PYTHONPATH": "${PROJECT_ROOT}",
+        "PYTHONUNBUFFERED": "1"
+      }
+    }
+  }
+}
