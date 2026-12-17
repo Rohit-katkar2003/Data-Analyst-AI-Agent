@@ -96,3 +96,24 @@ class AnalysisRequest(BaseModel):
     user_query: str = Field(..., description="The business question to analyze")
     file_path: Optional[str] = Field(None, description="Path to the CSV file")
     include_visualizations: bool = Field(True, description="Whether to include visualizations")
+
+
+class LLMConfigRequest(BaseModel):
+    """A user-supplied OpenAI-compatible endpoint (never persisted)."""
+
+    api_key: str = ""
+    base_url: str = ""
+    model: str = ""
+
+
+class LLMModelsResponse(BaseModel):
+    models: list[str] = Field(default_factory=list)
+    source: Optional[str] = None
+    error: Optional[str] = None
+
+
+class LLMVerifyResponse(BaseModel):
+    ok: bool
+    model: str = ""
+    reply: str = ""
+    error: Optional[str] = None

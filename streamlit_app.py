@@ -1,11 +1,17 @@
-"""Optional Streamlit client for the Data Analyst AI Agent.
+"""Streamlit client for the Data Analyst AI Agent.
 
-Start the FastAPI backend first (``python app.py``), then run:
+The FastAPI backend is started automatically by ``run.py`` (the single
+entrypoint).  For local development you can also start it separately with
+``python app.py`` and then run ``streamlit run streamlit_app.py``.
 
-    streamlit run streamlit_app.py
+The sidebar lets you point the agent at any OpenAI-compatible endpoint: enter
+an API key and base URL, click **Detect models**, pick a model, and every
+analysis in this session uses it.  Leave the fields blank to use the model
+configured on the server.
 """
 from __future__ import annotations
 
+import os
 import time
 
 import pandas as pd
@@ -14,7 +20,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-BACKEND_URL = "http://localhost:8000"
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 API = f"{BACKEND_URL}/api/v1"
 
 st.set_page_config(
@@ -63,6 +69,8 @@ if "result" not in st.session_state:
     st.session_state.result = None
 if "eval_run" not in st.session_state:
     st.session_state.eval_run = None
+if "llm_models" not in st.session_state:
+    st.session_state.llm_models = []
 
 
 def api_get(path: str):
@@ -75,8 +83,107 @@ def api_get(path: str):
     return None
 
 
+def api_post_json(path: str, payload: dict, timeout: int = 60) -> dict:
+    """POST JSON and always return a dict (``{"error": ...}`` on failure)."""
+    try:
+        response = requests.post(f"{API}{path}", json=payload, timeout=timeout)
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    if response.status_code == 200:
+        try:
+            return response.json()
+        except Exception:
+            return {"error": "Backend returned invalid JSON."}
+    try:
+        detail = response.json().get("detail", response.text)
+    except Exception:
+        detail = response.text
+    return {"error": f"HTTP {response.status_code}: {detail}"}
+
+
+server_cfg = api_get("/config") or {}
+if "llm_base_url" not in st.session_state:
+    st.session_state.llm_base_url = (
+        server_cfg.get("base_url") or "https://token.sensenova.ai/v1"
+    )
+
 # --------------------------------------------------------------------- sidebar
 with st.sidebar:
+    st.header("Model")
+    api_key = st.text_input(
+        "API key",
+        type="password",
+        key="llm_api_key",
+        help=(
+            "Used only for this session and never stored. Leave blank to use the "
+            "server's configured model, or for local endpoints that need no key."
+        ),
+    )
+    base_url = st.text_input(
+        "Base URL",
+        key="llm_base_url",
+        placeholder="https://api.openai.com/v1",
+        help="Any OpenAI-compatible endpoint, e.g. https://api.openai.com/v1",
+    )
+
+    detect_col, test_col = st.columns(2)
+    detect = detect_col.button("Detect models", use_container_width=True)
+    test = test_col.button("Test model", use_container_width=True)
+
+    if detect:
+        if not base_url.strip():
+            st.error("Enter a base URL first.")
+        else:
+            with st.spinner("Querying /models…"):
+                payload = api_post_json(
+                    "/llm/models",
+                    {"api_key": api_key, "base_url": base_url},
+                )
+            if payload.get("models"):
+                st.session_state.llm_models = payload["models"]
+                st.success(f"Found {len(payload['models'])} models.")
+            else:
+                st.session_state.llm_models = []
+                st.warning(
+                    payload.get("error")
+                    or "No models were listed. Enter the model id manually."
+                )
+
+    models = st.session_state.get("llm_models") or []
+    if models:
+        model = st.selectbox("Model", models, key="llm_model_select")
+    else:
+        model = st.text_input(
+            "Model",
+            key="llm_model_manual",
+            placeholder="e.g. gpt-4o-mini",
+            help="Click Detect models to populate this automatically.",
+        )
+
+    if test:
+        if not (base_url.strip() and model.strip()):
+            st.error("Enter a base URL and model first.")
+        else:
+            with st.spinner("Testing the endpoint…"):
+                payload = api_post_json(
+                    "/llm/verify",
+                    {"api_key": api_key, "base_url": base_url, "model": model},
+                )
+            if payload.get("ok"):
+                st.success(f"{model} responded: {payload.get('reply') or 'OK'}")
+            else:
+                st.error(payload.get("error") or "Verification failed.")
+
+    using_override = bool(base_url.strip() and model.strip())
+    if using_override:
+        st.caption(f"Using **{model}** for this session.")
+    else:
+        st.caption(
+            f"Using server default: **{server_cfg.get('model') or 'not configured'}**"
+        )
+    st.caption("Keys are sent only to your backend for this request and are never stored.")
+
+    st.divider()
     st.header("Dataset")
     uploaded = st.file_uploader("Upload a CSV", type=["csv"])
     if uploaded:
@@ -97,13 +204,12 @@ with st.sidebar:
     run = st.button("Run analysis", type="primary", use_container_width=True)
     st.caption("The agent calls tools; expect 30–90 seconds.")
 
-    status = api_get("/config")
-    if status:
+    if server_cfg:
         st.divider()
-        st.caption(f"Provider: **{status.get('provider')}**")
-        st.caption(f"Model: `{status.get('model')}`")
-        st.caption(f"MCP: {'on' if status.get('mcp_enabled') else 'off'}")
-        st.caption(f"Langfuse: {'on' if status.get('langfuse_enabled') else 'off'}")
+        st.caption(f"Server provider: **{server_cfg.get('provider')}**")
+        st.caption(f"Server model: `{server_cfg.get('model')}`")
+        st.caption(f"MCP: {'on' if server_cfg.get('mcp_enabled') else 'off'}")
+        st.caption(f"Langfuse: {'on' if server_cfg.get('langfuse_enabled') else 'off'}")
 
 # ------------------------------------------------------------------- analysis
 if run:
@@ -112,13 +218,42 @@ if run:
     elif not query.strip():
         st.error("Enter a question first.")
     else:
+        # If a key + base URL were supplied without a model, recognise one.
+        if base_url.strip() and not model.strip():
+            with st.spinner("Detecting a model…"):
+                payload = api_post_json(
+                    "/llm/models",
+                    {"api_key": api_key, "base_url": base_url},
+                )
+            detected = payload.get("models") or []
+            if detected:
+                st.session_state.llm_models = detected
+                model = detected[0]
+                st.info(f"Detected model: `{model}`")
+            else:
+                st.warning(
+                    payload.get("error")
+                    or "Could not detect a model; using the server default."
+                )
+
+        using_override = bool(base_url.strip() and model.strip())
+        form_data = {"user_query": query.strip()}
+        if using_override:
+            form_data.update(
+                {
+                    "llm_api_key": api_key.strip(),
+                    "llm_base_url": base_url.strip(),
+                    "llm_model": model.strip(),
+                }
+            )
+
         with st.spinner("The agent is profiling, querying and synthesising…"):
             try:
                 uploaded.seek(0)
                 response = requests.post(
                     f"{API}/analyze",
                     files={"file": (uploaded.name, uploaded.getvalue(), "text/csv")},
-                    data={"user_query": query.strip()},
+                    data=form_data,
                     timeout=300,
                 )
                 if response.status_code == 200:
@@ -138,6 +273,9 @@ insights = result.get("insights") or {}
 quality = result.get("quality_breakdown") or {}
 
 st.subheader(insights.get("headline") or "Analysis complete")
+st.caption(
+    f"Model: **{result.get('provider') or 'unknown'}** / `{result.get('model') or 'unknown'}`"
+)
 
 k1, k2, k3, k4, k5, k6 = st.columns(6)
 k1.metric("Rows", f"{result.get('total_rows', 0):,}")
@@ -258,7 +396,10 @@ with tab_report:
         st.info("No report id returned.")
 
 with tab_evals:
-    st.caption("Runs the golden cases against the sample dataset.")
+    st.caption(
+        "Runs the golden cases against the sample dataset using the "
+        "server-configured model."
+    )
     limit = st.slider("Cases", 1, 7, 3)
     judge = st.checkbox("Use LLM judge")
     if st.button("Run evaluation"):

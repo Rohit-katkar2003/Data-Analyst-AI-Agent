@@ -129,6 +129,7 @@ class Settings(BaseSettings):
             "environment": self.ENVIRONMENT,
             "provider": self.resolved_provider,
             "model": self.active_model,
+            "base_url": self.SENSENOVA_BASE_URL if self.resolved_provider == "sensenova" else "",
             "llm_configured": self.llm_configured,
             "langfuse_enabled": self.langfuse_configured,
             "mcp_enabled": self.MCP_ENABLED,

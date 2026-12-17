@@ -115,8 +115,9 @@ def generate_html_report(state: dict, report_id: str) -> str:
     )
 
     generated = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    provider = settings.resolved_provider
-    model = settings.active_model
+    llm_config = state.get("llm_config") or {}
+    provider = llm_config.get("provider") or settings.resolved_provider
+    model = llm_config.get("model") or settings.active_model
 
     document = f"""<!DOCTYPE html>
 <html lang="en">

@@ -1,3 +1,13 @@
+---
+title: Data Analyst AI Agent
+emoji: 📊
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Data Analyst AI Agent
 
 An AI data analyst that turns a CSV and a plain-English question into **grounded
@@ -97,15 +107,42 @@ The legacy lowercase names (`sensnova_api_key`, `sensnova_model`,
 
 ### 3. Run
 
+One command starts both the FastAPI backend and the Streamlit UI:
+
 ```bash
-python app.py
+python run.py
 ```
 
-- UI: <http://localhost:8000>
+- UI: <http://localhost:7860>
 - API docs: <http://localhost:8000/docs>
 - Health: <http://localhost:8000/health>
 
-### 4. Try it
+`run.py` starts FastAPI on `API_PORT` (default 8000) in a background thread and
+Streamlit on `PORT` (default 7860). Streamlit talks to the backend over
+`BACKEND_URL`, which the launcher sets automatically.
+
+The FastAPI-only entrypoints still work for development:
+
+```bash
+python app.py                     # static UI + API on :8000
+streamlit run streamlit_app.py    # UI only (expects the API on :8000)
+```
+
+### 4. Choose a model (optional)
+
+In the Streamlit sidebar you can override the server model for your session:
+
+1. Enter an **API key** (optional for local endpoints) and a **Base URL**
+   (any OpenAI-compatible endpoint, e.g. `https://api.openai.com/v1`).
+2. Click **Detect models** — the app calls `{base_url}/models` and lists what
+   the endpoint exposes.
+3. Pick a model (or type one manually) and click **Test model** to send a
+   one-token completion.
+4. Run the analysis. The key is used only for that request and is never stored.
+
+Leave the fields blank to use the server's `.env` configuration.
+
+### 5. Try it
 
 Upload `Data/sales_data_sample.csv` and ask:
 
@@ -113,6 +150,34 @@ Upload `Data/sales_data_sample.csv` and ask:
 - *Which country has the highest sales share?*
 - *How did sales trend over time?*
 - *How good is the data quality, and what should we fix first?*
+
+---
+
+## Docker
+
+```bash
+docker build -t data-analyst-ai-agent .
+docker run --rm -p 7860:7860 \
+  -e SENSENOVA_API_KEY=your_key \
+  -e SENSENOVA_MODEL=sensenova-6.8-flash-lite \
+  -e SENSENOVA_BASE_URL=https://token.sensenova.ai/v1 \
+  data-analyst-ai-agent
+```
+
+Open <http://localhost:7860>. The container exposes a single public port
+(7860); FastAPI runs internally on 8000.
+
+## Hugging Face Spaces
+
+1. Create a new Space and choose **Docker** as the SDK (blank template).
+2. Push this repository to the Space (or connect the GitHub repo).
+3. In **Settings → Variables and secrets**, add `SENSENOVA_API_KEY` (secret)
+   and optionally `SENSENOVA_MODEL`, `SENSENOVA_BASE_URL`, `LANGFUSE_*`.
+4. The Space builds `Dockerfile` and serves Streamlit on port 7860.
+
+The `README.md` frontmatter already declares `sdk: docker` and `app_port: 7860`.
+Users can also enter their own API key / base URL in the sidebar, so the Space
+works without server-side LLM credentials.
 
 ---
 
@@ -133,6 +198,9 @@ Upload `Data/sales_data_sample.csv` and ask:
 | `MAX_UPLOAD_MB` | `25` | Upload limit |
 | `MAX_ROWS` | `200000` | Row cap |
 | `MAX_AGENT_STEPS` | `6` | Tool-loop budget |
+| `PORT` | `7860` | Public Streamlit port (Docker / HF Spaces) |
+| `API_PORT` | `8000` | Internal FastAPI port |
+| `BACKEND_URL` | `http://127.0.0.1:8000` | Backend URL used by Streamlit |
 
 ---
 
@@ -149,6 +217,8 @@ Upload `Data/sales_data_sample.csv` and ask:
 | `GET` | `/api/v1/mcp/tools` | Live MCP tool catalogue |
 | `GET` | `/api/v1/observability/status` | Langfuse status |
 | `GET` | `/api/v1/config` | Public config (no secrets) |
+| `POST` | `/api/v1/llm/models` | List models for an API key + base URL |
+| `POST` | `/api/v1/llm/verify` | One-token completion to test a model |
 | `GET` | `/api/v1/evals/cases` | Golden cases |
 | `POST` | `/api/v1/evals/run` | Start an evaluation job |
 | `GET` | `/api/v1/evals/runs/{id}` | Job status / results |

@@ -15,7 +15,7 @@ from langchain_core.runnables import RunnableConfig
 
 from agents.state import AnalystState
 from core.config import settings
-from core.llm import get_llm
+from core.llm import LLMConfig, get_llm
 from core.observability import get_callback_handler
 from tools.builtin import DataContext
 from tools.registry import build_toolset, tool_catalogue
@@ -107,7 +107,12 @@ async def analysis_agent_node(state: AnalystState, config: RunnableConfig) -> di
     errors = list(state.get("errors") or [])
 
     try:
-        llm = get_llm(temperature=0.1, max_tokens=settings.LLM_MAX_TOKENS)
+        override = LLMConfig.from_dict(state.get("llm_config"))
+        llm = get_llm(
+            temperature=0.1,
+            max_tokens=settings.LLM_MAX_TOKENS,
+            override=override,
+        )
         llm_with_tools = llm.bind_tools(tools)
         handler = get_callback_handler()
         call_config: dict[str, Any] = {}

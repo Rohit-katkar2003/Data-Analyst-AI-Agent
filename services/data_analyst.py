@@ -27,10 +27,15 @@ STAGE_LABELS = {
 }
 
 
-def _initial_state(df: pd.DataFrame, user_query: str) -> dict:
+def _initial_state(
+    df: pd.DataFrame,
+    user_query: str,
+    llm_config: dict | None = None,
+) -> dict:
     return {
         "df": df,
         "user_query": user_query,
+        "llm_config": llm_config or {},
         "enriched_query": "",
         "schema_info": "",
         "missing_info": "",
@@ -84,6 +89,7 @@ def _build_payload(
     quality = state.get("quality_breakdown") or {}
     charts = state.get("charts") or []
     tool_trace = state.get("tool_trace") or []
+    llm_config = state.get("llm_config") or {}
 
     return {
         "success": True,
@@ -109,8 +115,8 @@ def _build_payload(
         "trace_url": trace_url,
         "timings": state.get("timings") or {},
         "errors": state.get("errors") or [],
-        "provider": settings.resolved_provider,
-        "model": settings.active_model,
+        "provider": llm_config.get("provider") or settings.resolved_provider,
+        "model": llm_config.get("model") or settings.active_model,
         "chart_count": len(charts),
         "tool_call_count": len(tool_trace),
         "schema_info": state.get("schema_info", ""),
@@ -130,11 +136,12 @@ class DataAnalystService:
         *,
         dataset_path: str | None = None,
         session_id: str | None = None,
+        llm_config: dict | None = None,
         progress: Callable[[dict], None] | None = None,
     ) -> dict:
         started = time.perf_counter()
         dataset_path, temporary = _ensure_dataset_path(df, dataset_path)
-        initial = _initial_state(df, user_query)
+        initial = _initial_state(df, user_query, llm_config)
         initial["dataset_id"] = Path(dataset_path).stem
         handler = get_callback_handler()
         callbacks = [handler] if handler is not None else []
@@ -220,11 +227,12 @@ class DataAnalystService:
         *,
         dataset_path: str | None = None,
         session_id: str | None = None,
+        llm_config: dict | None = None,
     ) -> AsyncIterator[dict]:
         """Yield stage events, then a final ``result`` event."""
         started = time.perf_counter()
         dataset_path, temporary = _ensure_dataset_path(df, dataset_path)
-        initial = _initial_state(df, user_query)
+        initial = _initial_state(df, user_query, llm_config)
         initial["dataset_id"] = Path(dataset_path).stem
         handler = get_callback_handler()
         callbacks = [handler] if handler is not None else []
@@ -302,12 +310,18 @@ class DataAnalystService:
         include_visualizations: bool = True,
         *,
         dataset_path: str | None = None,
+        llm_config: dict | None = None,
     ) -> dict:
         """Synchronous wrapper for scripts and evals."""
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(
-                self.run_analysis_async(df, user_query, dataset_path=dataset_path)
+                self.run_analysis_async(
+                    df,
+                    user_query,
+                    dataset_path=dataset_path,
+                    llm_config=llm_config,
+                )
             )
         raise RuntimeError("run_analysis() cannot be called from a running event loop; use run_analysis_async().")

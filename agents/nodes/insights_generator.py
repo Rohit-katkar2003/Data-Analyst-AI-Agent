@@ -7,7 +7,8 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from agents.state import AnalystState
-from core.llm import get_llm
+from core.config import settings
+from core.llm import LLMConfig, get_llm
 from core.observability import get_callback_handler
 from utils.facts import compact_fact_sheet
 from utils.insights import (
@@ -76,15 +77,13 @@ def _build_prompt(state: AnalystState, *, compact: bool = True) -> str:
     )
 
 
-async def _invoke_json(llm, prompt: str, call_config: dict) -> str:
-    from core.config import settings
-
-    if settings.resolved_provider == "google":
+async def _invoke_json(llm, prompt: str, call_config: dict, *, json_mode: bool) -> str:
+    if json_mode:
+        json_llm = llm.bind(response_format={"type": "json_object"})
+    else:
         # Gemini uses its own structured-output path; a plain prompt is the
         # safest fallback and the parser tolerates surrounding prose.
         json_llm = llm
-    else:
-        json_llm = llm.bind(response_format={"type": "json_object"})
     response = await json_llm.ainvoke(
         [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)],
         config=call_config,
@@ -103,24 +102,34 @@ async def generate_insights_node(state: AnalystState) -> dict:
     if handler is not None:
         call_config["callbacks"] = [handler]
 
+    override = LLMConfig.from_dict(state.get("llm_config"))
+    # Gemini needs a plain prompt; OpenAI-compatible endpoints support JSON mode.
+    json_mode = override is not None or settings.resolved_provider != "google"
+
     try:
-        llm = get_llm(temperature=0.2, max_tokens=8192)
+        llm = get_llm(temperature=0.2, max_tokens=8192, override=override)
         # First attempt: focused evidence pack.
-        text = await _invoke_json(llm, _build_prompt(state, compact=True), call_config)
+        text = await _invoke_json(
+            llm, _build_prompt(state, compact=True), call_config, json_mode=json_mode
+        )
         bundle = parse_insights(text)
 
         # Second attempt: minimal prompt, in case the model over-reasoned.
         if bundle is None:
             logger.warning("Insight JSON parse failed; retrying with a minimal prompt")
-            text = await _invoke_json(llm, _build_prompt(state, compact=False), call_config)
+            text = await _invoke_json(
+                llm, _build_prompt(state, compact=False), call_config, json_mode=json_mode
+            )
             bundle = parse_insights(text)
     except Exception as exc:
         logger.warning("Insight generation failed: %s", exc)
         errors.append(f"Insight generation failed: {type(exc).__name__}: {exc}")
         # One retry with the minimal prompt after a length/parse failure.
         try:
-            llm = get_llm(temperature=0.2, max_tokens=8192)
-            text = await _invoke_json(llm, _build_prompt(state, compact=False), call_config)
+            llm = get_llm(temperature=0.2, max_tokens=8192, override=override)
+            text = await _invoke_json(
+                llm, _build_prompt(state, compact=False), call_config, json_mode=json_mode
+            )
             bundle = parse_insights(text)
         except Exception as retry_exc:
             logger.warning("Insight retry failed: %s", retry_exc)

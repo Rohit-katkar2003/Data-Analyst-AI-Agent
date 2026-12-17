@@ -10,6 +10,9 @@ class AnalystState(TypedDict, total=False):
     df: pd.DataFrame
     user_query: str
     dataset_id: str
+    # Per-request LLM override (api_key / base_url / model).  Never serialised
+    # into API responses or reports.
+    llm_config: dict
 
     # profiling
     enriched_query: str
