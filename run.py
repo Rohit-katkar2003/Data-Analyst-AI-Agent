@@ -31,7 +31,7 @@ BASE_DIR = Path(__file__).resolve().parent
 API_HOST = os.getenv("API_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("API_PORT", "8000"))
 UI_HOST = os.getenv("UI_HOST", "0.0.0.0")
-UI_PORT = int(os.getenv("PORT", "7860"))
+UI_PORT = int(os.getenv("PORT", "10000"))
 
 
 def _port_open(host: str, port: int, timeout: float = 0.5) -> bool:
@@ -59,7 +59,20 @@ def _start_api() -> None:
         log_level=os.getenv("LOG_LEVEL", "info").lower(),
     )
 
+def _monitor_api() -> None:
+    while True:
+        time.sleep(2)
 
+        if not _port_open(API_HOST, API_PORT):
+            print(
+                "[run] ERROR: FastAPI backend stopped responding.",
+                file=sys.stderr,
+                flush=True,
+            )
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+
+        
 def main() -> int:
     if _port_open(API_HOST, API_PORT):
         print(f"[run] Reusing FastAPI already listening on {API_HOST}:{API_PORT}")
