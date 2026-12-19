@@ -85,6 +85,10 @@ def main() -> int:
 
     env = dict(os.environ)
     env["BACKEND_URL"] = f"http://{API_HOST}:{API_PORT}"
+    # env["UI_HOST"] = UI_HOST
+    # env["GRADIO_SERVER_PORT"] = str(UI_PORT)
+
+    # command = [sys.executable, str(BASE_DIR / "gradio_app.py")]
     env.setdefault("STREAMLIT_SERVER_HEADLESS", "true")
     env.setdefault("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
 
@@ -103,6 +107,8 @@ def main() -> int:
         "--browser.gatherUsageStats=false",
     ]
     print(f"[run] Starting Streamlit on {UI_HOST}:{UI_PORT}")
+    
+    # print(f"[run] Starting Gradio on {UI_HOST}:{UI_PORT}")
     process = subprocess.Popen(command, cwd=str(BASE_DIR), env=env)
 
     def _shutdown(signum, _frame) -> None:

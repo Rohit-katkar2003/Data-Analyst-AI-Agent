@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -22,6 +23,18 @@ import streamlit.components.v1 as components
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 API = f"{BACKEND_URL}/api/v1"
+
+SAMPLE_REPORTS_DIR = Path(__file__).resolve().parent / "Sample_reports"
+
+
+def sample_reports() -> dict[str, Path]:
+    """Pre-generated HTML reports shipped with the app (no API key needed)."""
+    if not SAMPLE_REPORTS_DIR.is_dir():
+        return {}
+    return {
+        path.stem.replace("_", " ").replace("-", " ").title(): path
+        for path in sorted(SAMPLE_REPORTS_DIR.glob("*.html"))
+    }
 
 st.set_page_config(
     page_title="Data Analyst AI Agent",
@@ -71,6 +84,8 @@ if "eval_run" not in st.session_state:
     st.session_state.eval_run = None
 if "llm_models" not in st.session_state:
     st.session_state.llm_models = []
+if "sample_report" not in st.session_state:
+    st.session_state.sample_report = None
 
 
 def api_get(path: str):
@@ -184,6 +199,18 @@ with st.sidebar:
     st.caption("Keys are sent only to your backend for this request and are never stored.")
 
     st.divider()
+    st.header("Sample reports")
+    st.caption("Pre-generated reports — no API key or CSV upload needed.")
+    reports = sample_reports()
+    if reports:
+        for label, path in reports.items():
+            if st.button(label, key=f"sidebar_sample_{path.stem}", use_container_width=True):
+                st.session_state.sample_report = str(path)
+                st.rerun()
+    else:
+        st.caption("No sample reports found in Sample_reports/.")
+
+    st.divider()
     st.header("Dataset")
     uploaded = st.file_uploader("Upload a CSV", type=["csv"])
     if uploaded:
@@ -258,6 +285,7 @@ if run:
                 )
                 if response.status_code == 200:
                     st.session_state.result = response.json()
+                    st.session_state.sample_report = None
                 else:
                     detail = response.json().get("detail", response.text)
                     st.error(f"Analysis failed ({response.status_code}): {detail}")
@@ -265,7 +293,54 @@ if run:
                 st.error(f"Connection error: {exc}")
 
 result = st.session_state.result
+
+# ------------------------------------------------------------ sample reports
+selected_sample = st.session_state.get("sample_report")
+if selected_sample:
+    sample_path = Path(selected_sample)
+    if sample_path.is_file():
+        st.subheader(sample_path.stem.replace("_", " ").replace("-", " ").title())
+        st.caption("Pre-generated sample report — no API key, token or dataset required.")
+        download_col, close_col = st.columns(2)
+        download_col.download_button(
+            "Download HTML report",
+            data=sample_path.read_bytes(),
+            file_name=sample_path.name,
+            mime="text/html",
+            use_container_width=True,
+        )
+        if close_col.button("Close sample report", use_container_width=True):
+            st.session_state.sample_report = None
+            st.rerun()
+        components.html(
+            sample_path.read_text(encoding="utf-8"),
+            height=900,
+            scrolling=True,
+        )
+        st.stop()
+    st.session_state.sample_report = None
+
 if not result:
+    reports = sample_reports()
+    if reports:
+        st.subheader("Sample reports")
+        st.caption(
+            "Open a pre-generated report to see what the agent produces — "
+            "no API key, token or CSV upload needed."
+        )
+        columns = st.columns(min(len(reports), 3))
+        for index, (label, path) in enumerate(reports.items()):
+            with columns[index % len(columns)]:
+                st.markdown(f"**{label}**")
+                st.caption(f"{path.stat().st_size / (1024 * 1024):.1f} MB · HTML")
+                if st.button(
+                    f"View {label}",
+                    key=f"landing_sample_{path.stem}",
+                    use_container_width=True,
+                ):
+                    st.session_state.sample_report = str(path)
+                    st.rerun()
+        st.divider()
     st.info("Upload a dataset and ask a question to begin.")
     st.stop()
 
